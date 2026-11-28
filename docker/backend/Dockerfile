@@ -1,4 +1,4 @@
-FROM php:8.3-cli
+FROM php:8.6-cli
 
 COPY --from=ghcr.io/mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
