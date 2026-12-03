@@ -10,13 +10,9 @@ return new class extends Migration
     {
         Schema::create('employees', function (Blueprint $table) {
             $table->id('id_employee');
-            $table->unsignedBigInteger('id_user');
+            $table->unsignedBigInteger('id_user')->unique();
             $table->foreign('id_user')->references('id_user')->on('users')->onDelete('cascade');
-            $table->unsignedBigInteger('id_store');
-            $table->foreign('id_store')->references('id_store')->on('stores')->onDelete('cascade');
-            $table->string('role');
-            $table->string('status')->default('Inactive');
-            $table->string('email')->nullable();
+            $table->string('role')->nullable();
             $table->string('phone_num', 20)->nullable();
             $table->timestamps();
         });

@@ -10,6 +10,8 @@ return new class extends Migration
     {
         Schema::create('stores', function (Blueprint $table) {
             $table->id('id_store');
+            $table->unsignedBigInteger('id_admin')->unique();
+            $table->foreign('id_admin')->references('id_admin')->on('admins')->onDelete('cascade');
             $table->string('store_name');
             $table->string('store_code')->unique();
             $table->string('currency', 10)->default('IDR');

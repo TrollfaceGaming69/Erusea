@@ -1,4 +1,5 @@
 import { ArrowRight, CircleUserRound, CreditCardCheck, FileWarningIcon, TriangleAlert } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 const recentTransactions = [
   { code: "CODE001", date: "2026-12-10", amount: "Rp 450.000,00" },
@@ -19,6 +20,9 @@ const almostOutOfStock = [
 ];
 
 const Dashboard = () => {
+  const navigate = useNavigate();
+  const isAdmin = localStorage.getItem("role") !== "user";
+
   return (
     <div className="mt-10 h-fit w-full">
       <p className="text-textsecondary text-[16px] mb-3.5">
@@ -44,8 +48,13 @@ const Dashboard = () => {
         </div>
       </div>
 
-      <button className="bg-accent text-white font-medium text-xl rounded-[10px] px-10 py-4 my-12 cursor-pointer">
-        Manage Inventory
+      <button
+        onClick={() => {
+          if (!isAdmin) navigate("/transactions");
+        }}
+        className="bg-accent text-white font-medium text-xl rounded-[10px] px-10 py-4 my-12 cursor-pointer"
+      >
+        {isAdmin ? "Manage Inventory" : "Start a new transaction"}
       </button>
 
       <div className="flex items-start justify-start gap-5">
@@ -131,6 +140,7 @@ const Dashboard = () => {
           </div>
         </div>
 
+        {isAdmin && (
         <div className="bg-containerbg p-6 rounded-xl border border-stroke">
           <div className="flex flex-col gap-4">
             <div className="flex justify-between items-center gap-50">
@@ -158,6 +168,7 @@ const Dashboard = () => {
                 </div>
           </div>
         </div>
+        )}
       </div>
 
       <div className="flex flex-col bg-containerbg p-6 gap-10 shadow-[0_1px_3px_rgba(0,0,0,0.2)] rounded-xl mt-15.5">

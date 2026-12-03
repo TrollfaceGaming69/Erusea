@@ -6,13 +6,31 @@ import Inventory from './pages/Inventory'
 import EmployeeManagement from './pages/EmployeeManagement'
 import Login from './pages/Login'
 import LandingPage from './pages/LandingPage'
+import Transaction from './pages/Transaction'
+import Payment from './pages/Payment'
+import Confirmation from './pages/Confirmation'
+import StoreCreation from './pages/StoreCreation'
+import { InventoryProvider } from './context/InventoryContext'
 
 const App = () => {
   return (
     <BrowserRouter>
-      <Routes>
+      <InventoryProvider>
+        <Routes>
         <Route index element={<LandingPage />} />
         <Route path="login" element={<Login />} />
+        <Route
+          path="store-creation"
+          element={
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="flex min-h-svh items-center justify-center px-4 py-8 focus:outline-none"
+            >
+              <StoreCreation />
+            </main>
+          }
+        />
         <Route
           path="category"
           element={
@@ -25,26 +43,50 @@ const App = () => {
             </main>
           }
         />
+        <Route
+          path="transactions"
+          element={
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="px-4 py-8 focus:outline-none sm:px-10 laptop:px-22"
+            >
+              <Transaction />
+            </main>
+          }
+        />
+        <Route
+          path="payment"
+          element={
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="px-4 py-8 focus:outline-none sm:px-10 laptop:px-22"
+            >
+              <Payment />
+            </main>
+          }
+        />
+        <Route
+          path="confirmation"
+          element={
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="px-4 py-8 focus:outline-none sm:px-10 laptop:px-22"
+            >
+              <Confirmation />
+            </main>
+          }
+        />
         <Route element={<MainLayout />}>
           <Route path="dashboard" element={<Dashboard />} />
-          <Route
-            path="transactions"
-            element={
-              <section aria-labelledby="transactions-title">
-                <h1 id="transactions-title" className="text-3xl font-bold text-textprimary">
-                  Transactions
-                </h1>
-                <p className="mt-2 text-base text-textsecondary">
-                  Transaction history will appear here.
-                </p>
-              </section>
-            }
-          />
           <Route path="inventory" element={<Inventory />} />
           <Route path='employee-management' element={<EmployeeManagement />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
+      </InventoryProvider>
     </BrowserRouter>
   )
 }

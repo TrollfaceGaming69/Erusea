@@ -22,8 +22,7 @@ const Login = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const initialType = searchParams.get("type") === "user" ? "user" : "admin";
-  const [userType, setUserType] = useState<"admin" | "user">(initialType);
+  const userType: "admin" | "user" = searchParams.get("type") === "user" ? "user" : "admin";
   const [mode, setMode] = useState<"login" | "register">("register");
   const [step, setStep] = useState(1);
 
@@ -122,17 +121,27 @@ const Login = () => {
     return Object.keys(newErrors).length === 0;
   };
 
+  const goToDashboard = () => {
+    // Remember the role so the dashboard keeps the right variant across navigation
+    localStorage.setItem("role", userType);
+    navigate("/dashboard");
+  };
+
   const handleNext = () => {
     if (mode === "login") {
       if (!validateLoginForm()) return;
-      navigate("/dashboard");
+      goToDashboard();
     } else {
       if (!validateRegisterStep()) return;
       if (step < totalSteps) {
         setStep(step + 1);
         setErrors({});
+      } else if (userType === "admin") {
+        // A new admin sets up their store before using the dashboard
+        localStorage.setItem("role", userType);
+        navigate("/store-creation");
       } else {
-        navigate("/dashboard");
+        goToDashboard();
       }
     }
   };
@@ -150,7 +159,7 @@ const Login = () => {
 
   return (
     <div className="bg-bg h-screen flex items-center justify-center">
-      <div className="w-[550px] px-8 py-5 bg-containerbg rounded-2xl">
+      <div className="w-137.5 px-8 py-5 bg-containerbg rounded-2xl">
         <div className="flex flex-col justify-center gap-10.5">
           <h1 className="text-[32px] font-bold text-center">
             {mode === "login" ? "Login" : "Register"}

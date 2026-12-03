@@ -1,6 +1,89 @@
 import { ChevronDown, Search } from "lucide-react"
+import { useState } from "react"
+import ManageEmployee, {
+  type Employee,
+  type ShiftDay,
+} from "../components/overlays/ManageEmployee"
+
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+// Start and end time for each weekday, Monday first; null marks a day off.
+const createShifts = (times: ([string, string] | null)[]): ShiftDay[] =>
+  weekdays.map((day, index) => {
+    const time = times[index] ?? null
+    return { day, start: time?.[0] ?? "", end: time?.[1] ?? "", off: time === null }
+  })
+
+// Dummy employees until employees come from the backend.
+const initialEmployees: Employee[] = [
+  {
+    id: 1,
+    name: "Supardi",
+    email: "rina@ambashop.id",
+    role: "Cashier",
+    status: "Active",
+    phone: "+62 811-2345-678",
+    joinDate: "2022-03-15",
+    shifts: createShifts([
+      ["08:00", "16:00"],
+      ["08:00", "16:00"],
+      ["08:00", "16:00"],
+      ["08:00", "16:00"],
+      ["08:00", "16:00"],
+      ["08:00", "13:00"],
+      null,
+    ]),
+    permissions: ["Manage Transaction"],
+    attendance: [
+      { date: "2026-09-08", checkIn: "07:58", checkOut: "16:02", status: "present" },
+      { date: "2026-09-07", checkIn: "08:25", checkOut: "16:00", status: "late" },
+      { date: "2026-09-06", checkIn: "08:00", checkOut: "13:01", status: "present" },
+      { date: "2026-09-05", checkIn: "07:55", checkOut: "16:00", status: "present" },
+      { date: "2026-09-04", checkIn: "08:01", checkOut: "16:05", status: "present" },
+    ],
+  },
+  {
+    id: 2,
+    name: "Budi Santoso",
+    email: "budi@ambashop.id",
+    role: "Cashier",
+    status: "Active",
+    phone: "+62 812-3456-789",
+    joinDate: "2023-01-10",
+    shifts: createShifts([
+      ["08:00", "13:00"],
+      ["08:00", "13:00"],
+      ["08:00", "13:00"],
+      ["08:00", "13:00"],
+      ["13:00", "19:30"],
+      null,
+      null,
+    ]),
+    permissions: ["Manage Transaction"],
+    attendance: [
+      { date: "2026-09-08", checkIn: "13:00", checkOut: "21:02", status: "present" },
+      { date: "2026-09-07", checkIn: "13:05", checkOut: "21:10", status: "present" },
+      { date: "2026-09-06", checkIn: "13:00", checkOut: "21:00", status: "present" },
+      { date: "2026-09-05", checkIn: "13:00", checkOut: "21:00", status: "present" },
+      { date: "2026-09-04", checkIn: null, checkOut: null, status: "absent" },
+    ],
+  },
+]
+
+const getInitials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join("")
 
 const EmployeeManagement = () => {
+  const [employees, setEmployees] = useState(initialEmployees)
+  const [managingEmployeeId, setManagingEmployeeId] = useState<number | null>(null)
+  const managingEmployee = employees.find((employee) => employee.id === managingEmployeeId)
+  const closeManageEmployee = () => setManagingEmployeeId(null)
+
   return (
     <div className="mt-5 h-fit w-full">
       <div className="flex flex-col gap-2">
@@ -42,9 +125,6 @@ const EmployeeManagement = () => {
               <ChevronDown size={16}/>
           </div>
 
-          <button className="text-white bg-accent rounded-xl cursor-pointer px-6 py-3 mt-5 mb-10 transition-colors">
-            + Add Employee
-          </button>
         </div>
 
         <div className="overflow-x-auto">
@@ -61,64 +141,72 @@ const EmployeeManagement = () => {
             </thead>
 
             <tbody className="divide-y divide-stroke text-sm text-gray-700">
-                {/* Baris Karyawan 1 */}
-                <tr className="hover:bg-gray-50 transition-colors">
+                {employees.map((employee) => (
+                <tr key={employee.id} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-6 flex items-center space-x-3">
                         <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
-                            RH
+                            {getInitials(employee.name)}
                         </div>
                         <div>
-                            <div className="font-medium text-gray-900">Supardi</div>
-                            <div className="text-gray-400 text-xs">rina@ambashop.id</div>
+                            <div className="font-medium text-gray-900">{employee.name}</div>
+                            <div className="text-gray-400 text-xs">{employee.email}</div>
                         </div>
                     </td>
                     <td className="py-4 px-6">
                         <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
-                            Cashier
+                            {employee.role}
                         </span>
                     </td>
                     <td className="py-4 px-6">
                         <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
-                            Active
+                            {employee.status}
                         </span>
                     </td>
-                    <td className="py-4 px-6 text-gray-600">+62 811-2345-678</td>
-                    <td className="py-4 px-6 text-gray-600">2022-03-15</td>
+                    <td className="py-4 px-6 text-gray-600">{employee.phone}</td>
+                    <td className="py-4 px-6 text-gray-600">{employee.joinDate}</td>
                     <td className="py-4 px-6">
-                        <a href="#" className="text-blue-600 font-medium">Manage</a>
+                        <button
+                          type="button"
+                          aria-label={`Manage ${employee.name}`}
+                          onClick={() => setManagingEmployeeId(employee.id)}
+                          className="text-blue-600 font-medium cursor-pointer"
+                        >
+                          Manage
+                        </button>
                     </td>
                 </tr>
-
-                <tr className="hover:bg-gray-50 transition-colors">
-                    <td className="py-4 px-6 flex items-center space-x-3">
-                        <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
-                            BS
-                        </div>
-                        <div>
-                            <div className="font-medium text-gray-900">Budi Santoso</div>
-                            <div className="text-gray-400 text-xs">budi@ambashop.id</div>
-                        </div>
-                    </td>
-                    <td className="py-4 px-6">
-                        <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
-                            Cashier
-                        </span>
-                    </td>
-                    <td className="py-4 px-6">
-                        <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
-                            Active
-                        </span>
-                    </td>
-                    <td className="py-4 px-6 text-gray-600">+62 812-3456-789</td>
-                    <td className="py-4 px-6 text-gray-600">2023-01-10</td>
-                    <td className="py-4 px-6">
-                        <a href="#" className="text-blue-600 font-medium">Manage</a>
-                    </td>
-                </tr>
+                ))}
             </tbody>
         </table>
     </div>
       </div>
+
+      {managingEmployee && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={closeManageEmployee}
+        >
+          <div
+            aria-modal="true"
+            aria-labelledby="manage-employee-title"
+            className="max-h-full max-w-full overflow-auto"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <ManageEmployee
+              key={managingEmployee.id}
+              employee={managingEmployee}
+              onClose={closeManageEmployee}
+              onSave={(updated) => {
+                setEmployees((prev) =>
+                  prev.map((employee) => (employee.id === updated.id ? updated : employee))
+                )
+                closeManageEmployee()
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
