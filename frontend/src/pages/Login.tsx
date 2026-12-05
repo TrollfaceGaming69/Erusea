@@ -1,5 +1,13 @@
+import { Clock } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import {
+  ApiError,
+  loginAdmin,
+  loginEmployee,
+  registerAdmin,
+  registerEmployee,
+} from "../lib/api";
 
 type FormData = {
   name: string;
@@ -18,12 +26,35 @@ type FormErrors = {
   verificationCode?: string;
 };
 
+// The API's field names, mapped to this form's fields
+const formFieldByApiField: Record<string, keyof FormErrors> = {
+  name: "name",
+  email: "email",
+  password: "password",
+  password_confirmation: "confirmPassword",
+  store_code: "verificationCode",
+};
+
+// The register step that shows each field
+const registerStepByField: Record<keyof FormErrors, number> = {
+  name: 1,
+  email: 1,
+  password: 2,
+  confirmPassword: 2,
+  verificationCode: 3,
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const Login = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const userType: "admin" | "user" = searchParams.get("type") === "user" ? "user" : "admin";
-  const [mode, setMode] = useState<"login" | "register">("register");
+  // "?mode=login" opens the login form, for example after logging out
+  const [mode, setMode] = useState<"login" | "register">(
+    searchParams.get("mode") === "login" ? "login" : "register"
+  );
   const [step, setStep] = useState(1);
 
   const [formData, setFormData] = useState<FormData>({
@@ -36,6 +67,11 @@ const Login = () => {
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  // A message about the whole form, such as a pending account or a server error
+  const [formError, setFormError] = useState<string | null>(null);
+  // Set after an employee registers, to show the waiting-for-approval screen
+  const [pendingStoreName, setPendingStoreName] = useState<string | null>(null);
 
   const totalSteps = userType === "admin" ? 2 : 3;
 
@@ -47,6 +83,7 @@ const Login = () => {
 
   const handleChange = (field: keyof FormData, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    setFormError(null);
     // Clear error for this field on change
     if (field in errors) {
       setErrors((prev) => {
@@ -60,8 +97,10 @@ const Login = () => {
   const validateLoginForm = (): boolean => {
     const newErrors: FormErrors = {};
 
-    if (!formData.name.trim()) {
-      newErrors.name = "Name is required";
+    if (!formData.email.trim()) {
+      newErrors.email = "Email is required";
+    } else if (!EMAIL_PATTERN.test(formData.email.trim())) {
+      newErrors.email = "Please enter a valid email address";
     }
     if (!formData.password) {
       newErrors.password = "Password is required";
@@ -83,7 +122,7 @@ const Login = () => {
 
       if (!formData.email.trim()) {
         newErrors.email = "Email is required";
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      } else if (!EMAIL_PATTERN.test(formData.email.trim())) {
         newErrors.email = "Please enter a valid email address";
       }
     }
@@ -121,29 +160,114 @@ const Login = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const goToDashboard = () => {
-    // Remember the role so the dashboard keeps the right variant across navigation
-    localStorage.setItem("role", userType);
-    navigate("/dashboard");
+  // Remember the role so the dashboard keeps the right variant across navigation
+  const rememberRole = () => localStorage.setItem("role", userType);
+
+  const logIn = async () => {
+    const credentials = {
+      email: formData.email.trim(),
+      password: formData.password,
+      remember: formData.rememberMe,
+    };
+
+    if (userType === "admin") {
+      const admin = await loginAdmin(credentials);
+      rememberRole();
+      // An admin who hasn't created their store yet finishes that first
+      navigate(admin.store ? "/dashboard" : "/store-creation");
+    } else {
+      await loginEmployee(credentials);
+      rememberRole();
+      navigate("/dashboard");
+    }
   };
 
-  const handleNext = () => {
+  const register = async () => {
+    const details = {
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      password: formData.password,
+      password_confirmation: formData.confirmPassword,
+    };
+
+    if (userType === "admin") {
+      await registerAdmin(details);
+      rememberRole();
+      // A new admin sets up their store before using the dashboard
+      navigate("/store-creation");
+    } else {
+      // The account can't log in until the store's admin approves it
+      const user = await registerEmployee({
+        ...details,
+        store_code: formData.verificationCode.trim(),
+      });
+      setPendingStoreName(user.store.store_name);
+    }
+  };
+
+  // Shows each field's message from the API under that field, on the register
+  // step that has it. Other errors are shown above the buttons.
+  const showApiError = (error: unknown) => {
+    if (!(error instanceof ApiError)) {
+      setFormError("Something went wrong. Please try again.");
+      return;
+    }
+
+    const newErrors: FormErrors = {};
+    for (const [apiField, message] of Object.entries(error.fieldErrors)) {
+      const field = formFieldByApiField[apiField];
+      if (field) newErrors[field] = message;
+    }
+
+    const fields = Object.keys(newErrors) as (keyof FormErrors)[];
+    if (fields.length === 0) {
+      setFormError(error.message);
+      return;
+    }
+
+    setErrors(newErrors);
+    if (mode === "register") {
+      setStep(Math.min(...fields.map((field) => registerStepByField[field])));
+    }
+  };
+
+  const handleNext = async () => {
+    if (isSubmitting) return;
+
     if (mode === "login") {
       if (!validateLoginForm()) return;
-      goToDashboard();
     } else {
       if (!validateRegisterStep()) return;
       if (step < totalSteps) {
         setStep(step + 1);
         setErrors({});
-      } else if (userType === "admin") {
-        // A new admin sets up their store before using the dashboard
-        localStorage.setItem("role", userType);
-        navigate("/store-creation");
-      } else {
-        goToDashboard();
+        return;
       }
     }
+
+    setFormError(null);
+    setIsSubmitting(true);
+    try {
+      await (mode === "login" ? logIn() : register());
+    } catch (error) {
+      showApiError(error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const backToLogin = () => {
+    setPendingStoreName(null);
+    setMode("login");
+    setStep(1);
+    setFormData((prev) => ({
+      ...prev,
+      password: "",
+      confirmPassword: "",
+      verificationCode: "",
+    }));
+    setErrors({});
+    setFormError(null);
   };
 
   const getButtonLabel = () => {
@@ -156,6 +280,37 @@ const Login = () => {
     `rounded-xl border h-12.5 px-4 ${
       errors[field] ? "border-warning" : "border-stroke"
     }`;
+
+  if (pendingStoreName !== null) {
+    /* ===== WAITING FOR APPROVAL (after an employee registers) ===== */
+    return (
+      <div className="bg-bg h-screen flex items-center justify-center">
+        <div className="w-137.5 px-8 py-8 bg-containerbg rounded-2xl">
+          <div className="flex flex-col items-center gap-6 text-center">
+            <div className="rounded-full bg-alertfill p-4 text-alert">
+              <Clock size={44} aria-hidden="true" />
+            </div>
+            <h1 className="text-[32px] font-bold">Waiting for approval</h1>
+            <p className="text-textsecondary text-[16px]">
+              Your registration was sent to{" "}
+              <span className="font-bold text-textprimary">
+                {pendingStoreName}
+              </span>
+              . The store admin needs to approve your account before you can
+              log in.
+            </p>
+            <button
+              type="button"
+              onClick={backToLogin}
+              className="w-full bg-accent rounded-xl text-white h-13.5 cursor-pointer"
+            >
+              Back to login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-bg h-screen flex items-center justify-center">
@@ -179,7 +334,7 @@ const Login = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleNext();
+                void handleNext();
               }}
               className=""
             >
@@ -187,19 +342,20 @@ const Login = () => {
                 /* ===== LOGIN FORM (same for admin & user) ===== */
                 <>
                   <div className="flex flex-col gap-2">
-                    <label htmlFor="login-name">
-                      Name<span className="text-warning">*</span>
+                    <label htmlFor="login-email">
+                      Email<span className="text-warning">*</span>
                     </label>
                     <input
-                      id="login-name"
-                      type="text"
-                      placeholder="your name"
-                      value={formData.name}
-                      onChange={(e) => handleChange("name", e.target.value)}
-                      className={inputClass("name")}
+                      id="login-email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="your@email.com"
+                      value={formData.email}
+                      onChange={(e) => handleChange("email", e.target.value)}
+                      className={inputClass("email")}
                     />
-                    {errors.name && (
-                      <p className="text-[14px] text-warning">{errors.name}</p>
+                    {errors.email && (
+                      <p className="text-[14px] text-warning">{errors.email}</p>
                     )}
                   </div>
 
@@ -366,6 +522,12 @@ const Login = () => {
               </div>
             )}
 
+            {formError && (
+              <p role="alert" className="text-[14px] text-warning text-center">
+                {formError}
+              </p>
+            )}
+
             <div className="flex flex-col justify-center gap-2">
               {mode === "register" && step > 1 && (
                 <button
@@ -373,6 +535,7 @@ const Login = () => {
                   onClick={() => {
                     setStep(step - 1);
                     setErrors({});
+                    setFormError(null);
                   }}
                   className="w-full border border-accent rounded-xl text-accent h-13.5"
                 >
@@ -381,8 +544,9 @@ const Login = () => {
               )}
               <button
                 type="button"
-                onClick={handleNext}
-                className="w-full bg-accent rounded-xl text-white h-13.5"
+                onClick={() => void handleNext()}
+                disabled={isSubmitting}
+                className="w-full bg-accent rounded-xl text-white h-13.5 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {getButtonLabel()}
               </button>
@@ -405,6 +569,7 @@ const Login = () => {
                           rememberMe: false,
                         });
                         setErrors({});
+                        setFormError(null);
                       }}
                       className="text-accent font-normal text-[16px]"
                     >
@@ -427,6 +592,7 @@ const Login = () => {
                           rememberMe: false,
                         });
                         setErrors({});
+                        setFormError(null);
                       }}
                       className="text-accent font-normal text-[16px]"
                     >

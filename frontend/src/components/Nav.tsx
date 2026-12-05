@@ -1,7 +1,35 @@
 import { LogOutIcon } from 'lucide-react'
-import { Link, NavLink } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { ApiError, logoutAdmin, logoutEmployee } from '../lib/api'
 
 const Nav = () => {
+  const navigate = useNavigate()
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState<string | null>(null)
+
+  // Ends the session for the role saved at login, then opens that role's login form
+  const logOut = async () => {
+    if (isLoggingOut) return
+    const role = localStorage.getItem('role') === 'user' ? 'user' : 'admin'
+    setIsLoggingOut(true)
+    setLogoutError(null)
+
+    try {
+      await (role === 'user' ? logoutEmployee() : logoutAdmin())
+    } catch (error) {
+      // 401 means the session had already ended, so there is nothing left to end
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setLogoutError("Couldn't log out. Please try again.")
+        setIsLoggingOut(false)
+        return
+      }
+    }
+
+    localStorage.removeItem('role')
+    navigate(`/login?type=${role}&mode=login`)
+  }
+
   return (
     <nav aria-label="Main navigation" className="flex justify-between px-10.5 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.2)]">
       <div>
@@ -46,10 +74,19 @@ const Nav = () => {
           </h3>
         </Link>
 
-        <div className='flex justify-between text-warning cursor-pointer'>
-          <LogOutIcon />
-          <h3 className=''>Logout</h3>
-        </div>
+        <button
+          type="button"
+          onClick={() => void logOut()}
+          disabled={isLoggingOut}
+          className='flex justify-between text-warning cursor-pointer disabled:cursor-not-allowed disabled:opacity-60'
+        >
+          <LogOutIcon aria-hidden="true" />
+          <span className=''>Logout</span>
+        </button>
+
+        {logoutError && (
+          <p role="alert" className="text-warning text-sm">{logoutError}</p>
+        )}
       </div>
     </nav>
   )

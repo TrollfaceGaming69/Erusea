@@ -1,5 +1,7 @@
 import { ChevronDown } from "lucide-react"
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
+import { useNavigate } from "react-router-dom"
+import { ApiError, createStore } from "../lib/api"
 
 // Steps built so far. Raise this when you add the next step.
 const totalSteps = 6
@@ -186,8 +188,18 @@ const Dropdown = ({ labelId, describedBy, hasError, placeholder, options, value,
   )
 }
 
+// The step that asks for each field the API can reject
+const stepByApiField: Record<string, number> = {
+  store_name: 2,
+  store_category: 3,
+  currency: 4,
+  store_code: 5,
+}
+
 const StoreCreation = () => {
+  const navigate = useNavigate()
   const [step, setStep] = useState(1)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [storeName, setStoreName] = useState("")
   const [storeCategory, setStoreCategory] = useState<string | null>(null)
   const [currency, setCurrency] = useState<string | null>(null)
@@ -203,10 +215,48 @@ const StoreCreation = () => {
     return null
   }
 
-  const goToNextStep = () => {
+  // Sends the whole form once the store code step passes. A field the API
+  // rejects takes the user back to the step that asks for it.
+  const submitStore = async () => {
+    setIsSubmitting(true)
+    try {
+      await createStore({
+        store_name: storeName.trim(),
+        store_category: storeCategory ?? "",
+        currency: currency ?? "",
+        store_code: storeCode.trim(),
+      })
+      setStep(6)
+    } catch (submitError) {
+      if (!(submitError instanceof ApiError)) {
+        setError("Something went wrong. Please try again.")
+      } else if (submitError.status === 409) {
+        // The admin already has a store, so there is nothing left to set up
+        setStep(6)
+      } else {
+        const rejectedField = Object.keys(submitError.fieldErrors).find((field) => field in stepByApiField)
+        if (rejectedField) {
+          setStep(stepByApiField[rejectedField])
+          setError(submitError.fieldErrors[rejectedField])
+        } else {
+          setError(submitError.message)
+        }
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const goToNextStep = async () => {
+    if (isSubmitting) return
     const stepError = getStepError()
     setError(stepError)
-    if (!stepError && step < totalSteps) setStep(step + 1)
+    if (stepError) return
+    if (step === 5) {
+      await submitStore()
+    } else if (step < totalSteps) {
+      setStep(step + 1)
+    }
   }
 
   const fieldBorder = error ? "border-warning" : "border-stroke"
@@ -220,7 +270,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-12 cursor-pointer"
-            onClick={goToNextStep}
+            disabled={isSubmitting} onClick={() => void goToNextStep()}
             >
                 Start
             </button>
@@ -252,7 +302,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-10 self-center cursor-pointer"
-            onClick={goToNextStep}
+            disabled={isSubmitting} onClick={() => void goToNextStep()}
             >
               Next
             </button>
@@ -283,7 +333,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-10 self-center cursor-pointer"
-            onClick={goToNextStep}
+            disabled={isSubmitting} onClick={() => void goToNextStep()}
             >
               Next
             </button>
@@ -315,7 +365,7 @@ const StoreCreation = () => {
              <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-10 self-center cursor-pointer"
-            onClick={goToNextStep}
+            disabled={isSubmitting} onClick={() => void goToNextStep()}
             >
               Next
             </button>
@@ -348,7 +398,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-10 self-center cursor-pointer"
-            onClick={goToNextStep}
+            disabled={isSubmitting} onClick={() => void goToNextStep()}
             >
               Next
             </button>
@@ -361,7 +411,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-12 cursor-pointer"
-            onClick={()=>{}}
+            onClick={() => navigate("/dashboard")}
             >
               Finish
             </button>

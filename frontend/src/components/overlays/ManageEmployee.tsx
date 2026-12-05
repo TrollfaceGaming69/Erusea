@@ -30,19 +30,43 @@ export type Employee = {
   id: number;
   name: string;
   email: string;
-  role: EmployeeRole;
-  status: "Active" | "On Leave";
-  phone: string;
+  role: EmployeeRole | null; // null until the admin picks one
+  status: "Active" | "Inactive";
+  phone: string; // "" when not set
   joinDate: string;
   shifts: ShiftDay[];
   permissions: EmployeePermission[];
   attendance: AttendanceRecord[];
 };
 
+/** Messages from saving, shown in the overlay. */
+export type ManageEmployeeErrors = {
+  role?: string;
+  phone?: string;
+  form?: string;
+};
+
 type ManageEmployeeProps = {
   employee: Employee;
   onClose: () => void;
-  onSave: (employee: Employee) => void;
+  // Resolves with null once saved, or with the errors to show
+  onSave: (employee: Employee) => Promise<ManageEmployeeErrors | null>;
+};
+
+const PHONE_MAX_LENGTH = 20;
+const PHONE_PATTERN = /^\+?[0-9]+([ -][0-9]+)*$/;
+
+// Same rule and messages as the backend
+const validatePhone = (phone: string) => {
+  const trimmed = phone.trim();
+  if (trimmed === "") return undefined;
+  if (trimmed.length > PHONE_MAX_LENGTH) {
+    return `Phone number must not be longer than ${PHONE_MAX_LENGTH} characters`;
+  }
+  if (!PHONE_PATTERN.test(trimmed)) {
+    return "Phone number may only contain digits, spaces and dashes, with an optional + at the start";
+  }
+  return undefined;
 };
 
 const tabs = [
@@ -113,7 +137,10 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
   const [shifts, setShifts] = useState(employee.shifts);
   const [role, setRole] = useState(employee.role);
   const [permissions, setPermissions] = useState(employee.permissions);
+  const [phone, setPhone] = useState(employee.phone);
   const [shiftErrors, setShiftErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setSaveErrors] = useState<ManageEmployeeErrors>({});
+  const [isSaving, setIsSaving] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const updateShift = (day: string, changes: Partial<ShiftDay>) => {
@@ -157,22 +184,45 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
     tabRefs.current[targetIndex]?.focus();
   };
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (isSaving) return;
+
     const errors = validateShifts(shifts);
     setShiftErrors(errors);
     if (Object.keys(errors).length > 0) {
       setActiveTab("shift");
       return;
     }
-    onSave({ ...employee, shifts, role, permissions });
+
+    const phoneError = validatePhone(phone);
+    setSaveErrors({ phone: phoneError });
+    if (phoneError) {
+      setActiveTab("role");
+      return;
+    }
+
+    setIsSaving(true);
+    const result = await onSave({
+      ...employee,
+      shifts,
+      role,
+      permissions,
+      phone: phone.trim(),
+    });
+    setIsSaving(false);
+
+    if (result) {
+      setSaveErrors(result);
+      if (result.role || result.phone) setActiveTab("role");
+    }
   };
 
   return (
     <form
       noValidate
-      onSubmit={handleSubmit}
-      className="w-128 rounded-xl bg-containerbg"
+      onSubmit={(event) => void handleSubmit(event)}
+      className="w-lg rounded-xl bg-containerbg"
     >
       <div className="flex items-center gap-3 border-b border-stroke px-5 py-7">
         <button
@@ -235,8 +285,14 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
               <p className="text-xs text-textsecondary">{employee.email}</p>
             </div>
           </div>
-          <span className="rounded bg-secgreen px-2 py-0.5 text-[10px] text-primarygreen">
-            {role}
+          <span
+            className={`rounded px-2 py-0.5 text-[10px] ${
+              role
+                ? "bg-secgreen text-primarygreen"
+                : "bg-stroke/40 text-textsecondary"
+            }`}
+          >
+            {role ?? "No role yet"}
           </span>
           <span
             className={`rounded px-2 py-0.5 text-[10px] ${
@@ -360,7 +416,10 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
                       key={option}
                       type="button"
                       aria-pressed={isSelected}
-                      onClick={() => setRole(option)}
+                      onClick={() => {
+                        setRole(option);
+                        setSaveErrors((prev) => ({ ...prev, role: undefined }));
+                      }}
                       className={`h-9 rounded-md border text-sm cursor-pointer ${
                         isSelected
                           ? "border-accent bg-accent text-white"
@@ -400,6 +459,42 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
                   );
                 })}
               </div>
+              {saveErrors.role && (
+                <p className="mt-2 text-xs text-warning">{saveErrors.role}</p>
+              )}
+
+              <label
+                htmlFor="manage-employee-phone"
+                className="mt-10 block text-sm"
+              >
+                Phone Number
+              </label>
+              <input
+                id="manage-employee-phone"
+                type="tel"
+                autoComplete="off"
+                placeholder="+62 812-3456-789"
+                aria-invalid={Boolean(saveErrors.phone)}
+                aria-describedby={
+                  saveErrors.phone ? "manage-employee-phone-error" : undefined
+                }
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setSaveErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
+                className={`mt-3 h-9 w-full rounded-md border px-3 text-sm placeholder:text-textsecondary ${
+                  saveErrors.phone ? "border-warning" : "border-stroke"
+                }`}
+              />
+              {saveErrors.phone && (
+                <p
+                  id="manage-employee-phone-error"
+                  className="mt-2 text-xs text-warning"
+                >
+                  {saveErrors.phone}
+                </p>
+              )}
             </>
           )}
 
@@ -477,11 +572,18 @@ const ManageEmployee = ({ employee, onClose, onSave }: ManageEmployeeProps) => {
           )}
         </div>
 
+        {saveErrors.form && (
+          <p role="alert" className="mt-6 text-center text-xs text-warning">
+            {saveErrors.form}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="mt-10 h-12.5 w-full rounded-lg bg-accent text-lg text-white cursor-pointer"
+          disabled={isSaving}
+          className="mt-10 h-12.5 w-full rounded-lg bg-accent text-lg text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Save all changes
+          {isSaving ? "Saving…" : "Save all changes"}
         </button>
       </div>
     </form>

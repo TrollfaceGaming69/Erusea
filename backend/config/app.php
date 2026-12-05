@@ -69,6 +69,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Attendance Timezone
+    |--------------------------------------------------------------------------
+    |
+    | Employee shifts and attendance are recorded in the store's local time,
+    | so a check-in at 08:05 is compared with an 08:00 shift on the right
+    | calendar day. The rest of the application keeps using UTC.
+    |
+    */
+
+    'attendance_timezone' => env('ATTENDANCE_TIMEZONE', 'Asia/Jakarta'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------
     |

@@ -104,7 +104,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Record that the user just made a request, so they count as Active.
+     * Record that the user just made a request, so they count as Active, and
+     * check them in if this is their first request of the day.
      *
      * Nothing is saved when the last update was less than a minute ago.
      * updated_at is left alone, so it keeps showing when the account changed.
@@ -116,6 +117,7 @@ class User extends Authenticatable
 
         if (! $wasSeenRecently) {
             $this->saveLastSeenAt(now());
+            $this->employee?->recordCheckIn();
         }
     }
 

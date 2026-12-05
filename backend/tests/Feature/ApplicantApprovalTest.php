@@ -119,6 +119,9 @@ class ApplicantApprovalTest extends TestCase
                 'phone_num' => null,
                 'status' => 'Inactive',
                 'joined_at' => $employee->created_at->toJSON(),
+                'shifts' => [],
+                'permissions' => [],
+                'attendance' => [],
             ],
         ]);
         $this->assertTrue($siti->fresh()->isApproved());

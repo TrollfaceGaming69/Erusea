@@ -70,6 +70,9 @@ class EmployeeManagementTest extends TestCase
                         'phone_num' => '+62 812-3456-789',
                         'status' => 'Inactive',
                         'joined_at' => $cashier->created_at->toJSON(),
+                        'shifts' => [],
+                        'permissions' => [],
+                        'attendance' => [],
                     ],
                     [
                         'id' => $newcomer->id_employee,
@@ -79,6 +82,9 @@ class EmployeeManagementTest extends TestCase
                         'phone_num' => null,
                         'status' => 'Inactive',
                         'joined_at' => $newcomer->created_at->toJSON(),
+                        'shifts' => [],
+                        'permissions' => [],
+                        'attendance' => [],
                     ],
                 ],
             ]);
@@ -130,6 +136,9 @@ class EmployeeManagementTest extends TestCase
                     'phone_num' => '+62 812-3456-789',
                     'status' => 'Inactive',
                     'joined_at' => $employee->created_at->toJSON(),
+                    'shifts' => [],
+                    'permissions' => [],
+                    'attendance' => [],
                 ],
             ]);
 
@@ -189,7 +198,7 @@ class EmployeeManagementTest extends TestCase
         $phoneMessage = 'Phone number may only contain digits, spaces and dashes, with an optional + at the start';
 
         return [
-            'an empty request' => [[], ['role' => 'Send a role, a phone number or both']],
+            'an empty request' => [[], ['role' => 'Send a role, phone number, shifts or permissions']],
             'an unknown role' => [['role' => 'Owner'], ['role' => $roleMessage]],
             'a role in lowercase' => [['role' => 'cashier'], ['role' => $roleMessage]],
             'a role of null' => [['role' => null], ['role' => $roleMessage]],

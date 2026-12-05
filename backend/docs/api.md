@@ -4,7 +4,7 @@ JSON API for the Erusea React app. In development the base URL is `http://localh
 
 ## Before you start
 
-The migrations for `admins`, `stores`, `users` and `employees` were edited, so the database has to be rebuilt once. **This deletes all data in your local database.**
+The migrations for `admins`, `stores`, `users` and `employees` were edited, and new ones add `employee_shifts`, `employee_permissions` and `attendances`, so the database has to be rebuilt once. **This deletes all data in your local database.**
 
 1. Rebuild the tables and add the demo data:
 
@@ -25,7 +25,7 @@ The seeder adds these accounts. They all use the password `secret123!`.
 | Email | Account |
 |---|---|
 | `demo-admin@erusea.test` | Admin of "Demo Store", store code `demo-1234` |
-| `demo-employee@erusea.test` | Approved employee of Demo Store, role Cashier |
+| `demo-employee@erusea.test` | Approved employee of Demo Store, role Cashier. Works Monday to Friday, 08:00 to 16:00, has the Manage Transaction permission and two attendance records |
 | `demo-applicant@erusea.test` | Registered with Demo Store's code, waiting for approval |
 
 ## How logging in works
@@ -84,14 +84,16 @@ Run these in order. Replace `{id}` in a path with the ID from an earlier respons
 | 7 | `POST {{baseUrl}}/api/admin/applicants/{id}/approve` | none | 200. `data.id` is Siti's **employee** ID, which differs from her applicant ID |
 | 8 | `PATCH {{baseUrl}}/api/admin/employees/{id}` | `{"role": "Cashier", "phone_num": "+62 812-3456-789"}` | 200 with the role and phone number |
 | 9 | Request 5 again | same as 5 | 200 with Siti's role, phone number and store |
-| 10 | `GET {{baseUrl}}/api/admin/employees` | none | Siti is listed with `status` `Active` |
+| 10 | `GET {{baseUrl}}/api/admin/employees` | none | Siti is listed with `status` `Active`. Her `attendance` has today's check-in from request 9 |
+| 11 | `PATCH {{baseUrl}}/api/admin/employees/{id}` | `{"shifts": [{"day": "Monday", "start_time": "08:00", "end_time": "16:00"}], "permissions": ["Manage Transaction"]}` | 200. Siti works only on Mondays and has one permission |
 
 To see errors, try these:
 
 - **Request 2 again:** 422, "This email is already registered".
 - **Request 3 again:** 409, because the admin already has a store.
 - **Request 4 with `"store_code": "wrong-123"`:** 422, "No store uses this code".
-- **Request 8 with `{}`:** 422, "Send a role, a phone number or both".
+- **Request 8 with `{}`:** 422, "Send a role, phone number, shifts or permissions".
+- **Request 11 with `"end_time": "07:00"`:** 422, "End time must be after start time".
 
 ## Responses
 
@@ -139,7 +141,7 @@ Passwords and remember tokens are never returned.
 | POST | `/applicants/{id}/approve` | admin login and a store | none | 200, returns the new employee |
 | POST | `/applicants/{id}/decline` | admin login and a store | none | 200, deletes the registration so the email can register again |
 | GET | `/employees` | admin login and a store | none | 200, in the order they joined |
-| PATCH | `/employees/{id}` | admin login and a store | `role`, `phone_num`, or both | 200 |
+| PATCH | `/employees/{id}` | admin login and a store | Any of `role`, `phone_num`, `shifts`, `permissions` | 200, returns the updated employee |
 
 Endpoints that need a store answer 409 until the admin creates one. Applicant and employee IDs from another store answer 404.
 
@@ -149,7 +151,7 @@ Endpoints that need a store answer 409 until the admin creates one. Applicant an
 |---|---|---|---|---|
 | POST | `/register` | nothing | `name`, `email`, `password`, `password_confirmation`, `store_code` | 201. The account stays pending and isn't logged in |
 | POST | `/login` | nothing | `email`, `password`, `remember` (optional) | 200, or 403 while the account is pending |
-| POST | `/logout` | employee login | none | 200. The employee shows as Inactive straight away |
+| POST | `/logout` | employee login | none | 200. Records today's check-out. The employee shows as Inactive straight away |
 | GET | `/me` | employee login | none | 200 |
 
 A wrong password gets the same 422 message as an unknown email. Only the right password reveals that an account is pending.
@@ -162,13 +164,25 @@ A wrong password gets the same 422 message as an unknown email. Only the right p
   - `status` is `pending` or `approved`.
   - `role` and `phone_num` are `null` until the admin sets them.
 - **Applicant:** `{"id", "name", "email", "applied_at"}`.
-- **Employee, as the admin sees them:** `{"id", "name", "email", "role", "phone_num", "status", "joined_at"}`.
+- **Employee, as the admin sees them:** `{"id", "name", "email", "role", "phone_num", "status", "joined_at", "shifts", "permissions", "attendance"}`.
   - `id` is the employee ID used by `PATCH /employees/{id}`.
   - `name` and `email` are read from the employee's account.
   - `status` is `Active` if the employee made a request in the last 5 minutes, otherwise `Inactive`.
   - `joined_at` is when the admin approved them.
+  - `shifts` lists the working days, Monday first: `[{"day": "Monday", "start_time": "08:00", "end_time": "16:00"}]`. A day that isn't listed is a day off, so a new employee has `[]`.
+  - `permissions` lists the granted permissions in the overlay's order, for example `["Manage Transaction"]`.
+  - `attendance` covers the last 30 days, newest first: `[{"date": "2026-12-04", "check_in": "08:05", "check_out": "16:02", "status": "late"}]`. `check_in` and `check_out` are `null` when missing, and `status` is `present`, `late` or `absent`.
 
-Dates use the ISO 8601 format in UTC, for example `2026-12-01T09:30:00.000000Z`.
+Dates use the ISO 8601 format in UTC, for example `2026-12-01T09:30:00.000000Z`. Shift times and attendance dates and times are local times in the attendance time zone (see below), written as `HH:MM` and `YYYY-MM-DD`.
+
+### How attendance is recorded
+
+- **Check-in:** the employee's first request of the day records it. That covers logging in and opening the app with a remembered login. Later requests that day change nothing.
+- **Late or Present:** a check-in after that weekday's shift start is `late`. Any other check-in is `present`, including one on a day off.
+- **Check-out:** logging out records it on today's record. Logging out again later that day moves it to the later time.
+- **Absent:** absent days aren't stored. They are worked out each time the employee is read: a past working day in the last 30 days with no check-in. Today is never absent, and counting starts the day after that day was added to the schedule, so changing a schedule doesn't create absences in the past.
+- **Current schedule:** late and absent are judged against the schedule as it is now. Changing a day's times doesn't change records that already exist.
+- **Time zone:** days and times use `ATTENDANCE_TIMEZONE` from `.env`, `Asia/Jakarta` if it isn't set. The rest of the app stays in UTC.
 
 ## Validation rules
 
@@ -188,7 +202,12 @@ The rules and messages match the React forms. Spaces at the start and end of tex
 | `store_code` | store creation | Required. 8 to 255 characters, with a letter, a number and a special character (a space doesn't count). Not used by another store | "Store code is required", "Store code must be at least 8 characters and contain a letter, a number and a special character", "This store code is already taken" |
 | `role` | employee update | `Cashier`, `Stock Keeper` or `Manager`, written exactly like that. Can be changed, not cleared | "Role must be one of: Cashier, Stock Keeper, Manager" |
 | `phone_num` | employee update | Digits, single spaces and single dashes, with an optional `+` at the start. Up to 20 characters. `null` clears it | "Phone number may only contain digits, spaces and dashes, with an optional + at the start" |
-| `role` or `phone_num` | employee update | At least one of the two. A field you don't send stays as it is | "Send a role, a phone number or both" |
+| `shifts` | employee update | A list. It replaces the whole schedule, so every day not in it becomes a day off. `[]` makes every day a day off | "Shifts must be a list of working days" |
+| `shifts.*.day` | employee update | Required. `Monday` to `Sunday`, written exactly like that. Each day at most once | "Each shift needs a day", "Day must be one of: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday", "Each day can only have one shift" |
+| `shifts.*.start_time`, `shifts.*.end_time` | employee update | Required. `HH:MM` on a 24-hour clock. The end must be after the start, so a shift can't run past midnight | "Enter both times as HH:MM (24-hour)", "End time must be after start time" |
+| `permissions` | employee update | A list. It replaces all granted permissions. `[]` removes them all | "Permissions must be a list" |
+| `permissions.*` | employee update | `Manage Transaction`, `Manage Inventory`, `View Finance` or `Manage Employees`, written exactly like that. Each at most once | "Permission must be one of: Manage Transaction, Manage Inventory, View Finance, Manage Employees", "Each permission can only be granted once" |
+| `role`, `phone_num`, `shifts` or `permissions` | employee update | At least one of the four. A field you don't send stays as it is | "Send a role, phone number, shifts or permissions" |
 
 Passwords accept these special characters, the same set as the React form: ``!@#$%^&*()_+-=[]{};':"\|,.<>/?``
 

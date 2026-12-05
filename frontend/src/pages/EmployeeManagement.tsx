@@ -1,74 +1,63 @@
 import { ChevronDown, Search } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import ManageEmployee, {
+  type AttendanceRecord,
   type Employee,
+  type EmployeePermission,
+  type ManageEmployeeErrors,
   type ShiftDay,
 } from "../components/overlays/ManageEmployee"
+import {
+  ApiError,
+  approveApplicant,
+  declineApplicant,
+  fetchApplicants,
+  fetchEmployees,
+  updateEmployee,
+  type ApiApplicant,
+  type ApiEmployee,
+  type ApiShift,
+} from "../lib/api"
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-// Start and end time for each weekday, Monday first; null marks a day off.
-const createShifts = (times: ([string, string] | null)[]): ShiftDay[] =>
-  weekdays.map((day, index) => {
-    const time = times[index] ?? null
-    return { day, start: time?.[0] ?? "", end: time?.[1] ?? "", off: time === null }
+// The API lists only working days, so every other day is shown as a day off.
+const toShiftDays = (apiShifts: ApiShift[]): ShiftDay[] =>
+  weekdays.map((day) => {
+    const shift = apiShifts.find((item) => item.day === day)
+    return shift
+      ? { day, start: shift.start_time, end: shift.end_time, off: false }
+      : { day, start: "", end: "", off: true }
   })
 
-// Dummy employees until employees come from the backend.
-const initialEmployees: Employee[] = [
-  {
-    id: 1,
-    name: "Supardi",
-    email: "rina@ambashop.id",
-    role: "Cashier",
-    status: "Active",
-    phone: "+62 811-2345-678",
-    joinDate: "2022-03-15",
-    shifts: createShifts([
-      ["08:00", "16:00"],
-      ["08:00", "16:00"],
-      ["08:00", "16:00"],
-      ["08:00", "16:00"],
-      ["08:00", "16:00"],
-      ["08:00", "13:00"],
-      null,
-    ]),
-    permissions: ["Manage Transaction"],
-    attendance: [
-      { date: "2026-09-08", checkIn: "07:58", checkOut: "16:02", status: "present" },
-      { date: "2026-09-07", checkIn: "08:25", checkOut: "16:00", status: "late" },
-      { date: "2026-09-06", checkIn: "08:00", checkOut: "13:01", status: "present" },
-      { date: "2026-09-05", checkIn: "07:55", checkOut: "16:00", status: "present" },
-      { date: "2026-09-04", checkIn: "08:01", checkOut: "16:05", status: "present" },
-    ],
-  },
-  {
-    id: 2,
-    name: "Budi Santoso",
-    email: "budi@ambashop.id",
-    role: "Cashier",
-    status: "Active",
-    phone: "+62 812-3456-789",
-    joinDate: "2023-01-10",
-    shifts: createShifts([
-      ["08:00", "13:00"],
-      ["08:00", "13:00"],
-      ["08:00", "13:00"],
-      ["08:00", "13:00"],
-      ["13:00", "19:30"],
-      null,
-      null,
-    ]),
-    permissions: ["Manage Transaction"],
-    attendance: [
-      { date: "2026-09-08", checkIn: "13:00", checkOut: "21:02", status: "present" },
-      { date: "2026-09-07", checkIn: "13:05", checkOut: "21:10", status: "present" },
-      { date: "2026-09-06", checkIn: "13:00", checkOut: "21:00", status: "present" },
-      { date: "2026-09-05", checkIn: "13:00", checkOut: "21:00", status: "present" },
-      { date: "2026-09-04", checkIn: null, checkOut: null, status: "absent" },
-    ],
-  },
-]
+// The overlay's days, sent back as the working days only
+const toApiShifts = (shifts: ShiftDay[]): ApiShift[] =>
+  shifts
+    .filter((shift) => !shift.off)
+    .map((shift) => ({ day: shift.day, start_time: shift.start, end_time: shift.end }))
+
+// "2026-12-01T09:30:00.000000Z" -> "2026-12-01"
+const formatDate = (isoDate: string) => isoDate.slice(0, 10)
+
+const toEmployee = (apiEmployee: ApiEmployee): Employee => ({
+  shifts: toShiftDays(apiEmployee.shifts),
+  permissions: apiEmployee.permissions as EmployeePermission[],
+  attendance: apiEmployee.attendance.map(
+    (record): AttendanceRecord => ({
+      date: record.date,
+      checkIn: record.check_in,
+      checkOut: record.check_out,
+      status: record.status,
+    })
+  ),
+  id: apiEmployee.id,
+  name: apiEmployee.name,
+  email: apiEmployee.email,
+  role: apiEmployee.role,
+  status: apiEmployee.status,
+  phone: apiEmployee.phone_num ?? "",
+  joinDate: formatDate(apiEmployee.joined_at),
+})
 
 const getInitials = (name: string) =>
   name
@@ -78,11 +67,101 @@ const getInitials = (name: string) =>
     .map((word) => word[0].toUpperCase())
     .join("")
 
+const errorMessage = (error: unknown) =>
+  error instanceof ApiError ? error.message : "Something went wrong. Please try again."
+
 const EmployeeManagement = () => {
-  const [employees, setEmployees] = useState(initialEmployees)
+  const [employees, setEmployees] = useState<Employee[]>([])
+  const [applicants, setApplicants] = useState<ApiApplicant[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [applicantError, setApplicantError] = useState<string | null>(null)
+  // The applicant whose Accept or Decline request is in progress
+  const [busyApplicantId, setBusyApplicantId] = useState<number | null>(null)
   const [managingEmployeeId, setManagingEmployeeId] = useState<number | null>(null)
   const managingEmployee = employees.find((employee) => employee.id === managingEmployeeId)
   const closeManageEmployee = () => setManagingEmployeeId(null)
+
+  useEffect(() => {
+    let isCurrent = true
+
+    Promise.all([fetchEmployees(), fetchApplicants()])
+      .then(([apiEmployees, apiApplicants]) => {
+        if (!isCurrent) return
+        setEmployees(apiEmployees.map(toEmployee))
+        setApplicants(apiApplicants)
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) setLoadError(errorMessage(error))
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const activeCount = employees.filter((employee) => employee.status === "Active").length
+  const inactiveCount = employees.length - activeCount
+
+  const acceptApplicant = async (applicant: ApiApplicant) => {
+    setBusyApplicantId(applicant.id)
+    setApplicantError(null)
+    try {
+      const apiEmployee = await approveApplicant(applicant.id)
+      setApplicants((prev) => prev.filter((item) => item.id !== applicant.id))
+      setEmployees((prev) => [...prev, toEmployee(apiEmployee)])
+    } catch (error) {
+      setApplicantError(errorMessage(error))
+    } finally {
+      setBusyApplicantId(null)
+    }
+  }
+
+  const rejectApplicant = async (applicant: ApiApplicant) => {
+    setBusyApplicantId(applicant.id)
+    setApplicantError(null)
+    try {
+      await declineApplicant(applicant.id)
+      setApplicants((prev) => prev.filter((item) => item.id !== applicant.id))
+    } catch (error) {
+      setApplicantError(errorMessage(error))
+    } finally {
+      setBusyApplicantId(null)
+    }
+  }
+
+  // Saves the role, phone number, shifts and permissions to the backend.
+  const saveEmployee = async (updated: Employee): Promise<ManageEmployeeErrors | null> => {
+    try {
+      const apiEmployee = await updateEmployee(updated.id, {
+        ...(updated.role ? { role: updated.role } : {}),
+        phone_num: updated.phone || null,
+        shifts: toApiShifts(updated.shifts),
+        permissions: updated.permissions,
+      })
+      setEmployees((prev) =>
+        prev.map((employee) =>
+          employee.id === updated.id ? toEmployee(apiEmployee) : employee
+        )
+      )
+      closeManageEmployee()
+      return null
+    } catch (error) {
+      if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
+        const shiftError = Object.entries(error.fieldErrors).find(([field]) => field.startsWith("shifts"))?.[1]
+        const permissionError = Object.entries(error.fieldErrors).find(([field]) => field.startsWith("permissions"))?.[1]
+        return {
+          role: error.fieldErrors.role ?? permissionError,
+          phone: error.fieldErrors.phone_num,
+          form: shiftError,
+        }
+      }
+      return { form: errorMessage(error) }
+    }
+  }
 
   return (
     <div className="mt-5 h-fit w-full">
@@ -95,21 +174,88 @@ const EmployeeManagement = () => {
         <div className="flex justify-between items-center gap-2">
           <div className="h-2 w-2 bg-accent rounded-full"/>
           <p className="text-textsecondary text-sm font-medium">Total Employees</p>
-          <p className="text-accent text-sm font-bold">1</p>
+          <p className="text-accent text-sm font-bold">{employees.length}</p>
         </div>
 
         <div className="flex justify-between items-center gap-2">
           <div className="h-2 w-2 bg-primarygreen rounded-full"/>
           <p className="text-textsecondary text-sm font-medium">Active</p>
-          <p className="text-primarygreen text-sm font-bold">1</p>
+          <p className="text-primarygreen text-sm font-bold">{activeCount}</p>
         </div>
 
         <div className="flex justify-between items-center gap-2">
           <div className="h-2 w-2 bg-alert rounded-full"/>
-          <p className="text-textsecondary text-sm font-medium">On Leave</p>
-          <p className="text-alert text-sm font-bold">1</p>
+          <p className="text-textsecondary text-sm font-medium">Inactive</p>
+          <p className="text-alert text-sm font-bold">{inactiveCount}</p>
         </div>
       </div>
+
+      <section
+        aria-labelledby="applicants-title"
+        className="flex flex-col p-6 border border-stroke rounded-xl bg-containerbg mt-5"
+      >
+        <div className="flex justify-between items-center">
+          <h2 id="applicants-title" className="text-xl font-medium">Pending Applicants</h2>
+          <p className="text-alert bg-alertfill px-2.5 py-1 rounded-full text-sm">
+            {applicants.length} waiting
+          </p>
+        </div>
+        <p className="text-textsecondary text-sm mt-2">
+          People who registered with your store code. Accept them to add them to your employee list.
+        </p>
+
+        {applicantError && (
+          <p role="alert" className="text-warning text-sm mt-4">{applicantError}</p>
+        )}
+
+        {!isLoading && !loadError && applicants.length === 0 ? (
+          <p className="text-textsecondary text-sm mt-5">No one is waiting for approval.</p>
+        ) : (
+          <ul aria-label="Pending applicants" className="flex flex-col gap-3 mt-5">
+            {applicants.map((applicant) => {
+              const isBusy = busyApplicantId === applicant.id
+              return (
+                <li
+                  key={applicant.id}
+                  className="border-stroke border rounded-xl flex justify-between items-center gap-4 p-4"
+                >
+                  <div className="flex items-center space-x-3">
+                    <div className="w-10 h-10 rounded-full bg-secaccent text-accent flex items-center justify-center font-bold text-sm">
+                      {getInitials(applicant.name)}
+                    </div>
+                    <div>
+                      <p className="font-medium text-sm">{applicant.name}</p>
+                      <p className="text-textsecondary text-xs">{applicant.email}</p>
+                      <p className="text-textsecondary text-xs">Registered on {formatDate(applicant.applied_at)}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      aria-label={`Decline ${applicant.name}`}
+                      disabled={busyApplicantId !== null}
+                      onClick={() => void rejectApplicant(applicant)}
+                      className="border border-warning text-warning rounded-lg px-5 py-2 text-sm cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Decline
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Accept ${applicant.name}`}
+                      disabled={busyApplicantId !== null}
+                      onClick={() => void acceptApplicant(applicant)}
+                      className="bg-accent text-white rounded-lg px-5 py-2 text-sm cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isBusy ? "Saving…" : "Accept"}
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="flex flex-col p-6 border border-stroke rounded-xl bg-containerbg mt-5">
         <h1 className="text-xl font-medium">Employee List</h1>
@@ -127,6 +273,15 @@ const EmployeeManagement = () => {
 
         </div>
 
+        {isLoading ? (
+          <p className="text-textsecondary text-sm text-center py-6">Loading employees…</p>
+        ) : loadError ? (
+          <p role="alert" className="text-warning text-sm text-center py-6">{loadError}</p>
+        ) : employees.length === 0 ? (
+          <p className="text-textsecondary text-sm text-center py-6">
+            No employees yet. Share your store code so they can register, then accept them above.
+          </p>
+        ) : (
         <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
             <thead>
@@ -153,16 +308,28 @@ const EmployeeManagement = () => {
                         </div>
                     </td>
                     <td className="py-4 px-6">
-                        <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
-                            {employee.role}
-                        </span>
+                        {employee.role ? (
+                          <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
+                              {employee.role}
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 text-xs font-medium bg-stroke/40 text-textsecondary rounded-full">
+                              No role yet
+                          </span>
+                        )}
                     </td>
                     <td className="py-4 px-6">
-                        <span className="px-3 py-1 text-xs font-medium bg-secgreen text-primarygreen rounded-full">
+                        <span
+                          className={`px-3 py-1 text-xs font-medium rounded-full ${
+                            employee.status === "Active"
+                              ? "bg-secgreen text-primarygreen"
+                              : "bg-alertfill text-alert"
+                          }`}
+                        >
                             {employee.status}
                         </span>
                     </td>
-                    <td className="py-4 px-6 text-gray-600">{employee.phone}</td>
+                    <td className="py-4 px-6 text-gray-600">{employee.phone || "—"}</td>
                     <td className="py-4 px-6 text-gray-600">{employee.joinDate}</td>
                     <td className="py-4 px-6">
                         <button
@@ -179,6 +346,7 @@ const EmployeeManagement = () => {
             </tbody>
         </table>
     </div>
+        )}
       </div>
 
       {managingEmployee && (
@@ -197,12 +365,7 @@ const EmployeeManagement = () => {
               key={managingEmployee.id}
               employee={managingEmployee}
               onClose={closeManageEmployee}
-              onSave={(updated) => {
-                setEmployees((prev) =>
-                  prev.map((employee) => (employee.id === updated.id ? updated : employee))
-                )
-                closeManageEmployee()
-              }}
+              onSave={saveEmployee}
             />
           </div>
         </div>

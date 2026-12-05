@@ -90,7 +90,8 @@ class UserAuthController extends Controller
     }
 
     /**
-     * End the session and show the employee as Inactive straight away. This
+     * End the session, record today's check-out time and show the employee
+     * as Inactive straight away. This
      * also logs out an admin using the same browser, because both guards
      * share one session.
      */
@@ -98,6 +99,7 @@ class UserAuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user('web');
+        $user->employee?->recordCheckOut();
         $user->markAsInactive();
 
         Auth::guard('web')->logout();
