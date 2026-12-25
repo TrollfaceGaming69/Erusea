@@ -1,8 +1,28 @@
 import { ArrowLeft, Search, SquarePen } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AddProduct from "../components/overlays/AddProduct";
 import { useInventory, type ProductItem } from "../context/InventoryContext";
+import InventoryImage from "../components/InventoryImage";
+import InventoryLoadError from "../components/InventoryLoadError";
+
+const PRODUCT_GRID_CLASS =
+  "grid grid-cols-[repeat(auto-fill,12rem)] gap-3";
+
+const ProductCardSkeleton = () => (
+  <div
+    aria-hidden="true"
+    className="flex flex-col gap-4 bg-containerbg p-2 rounded-xl border border-stroke w-full h-full animate-pulse"
+  >
+    <div className="w-full h-30 rounded bg-bg" />
+    <div className="flex flex-col gap-2">
+      <div className="h-4 w-24 rounded bg-bg" />
+      <div className="h-3 w-32 rounded bg-bg" />
+      <div className="h-3 w-16 rounded bg-bg" />
+    </div>
+    <div className="mt-auto h-8 rounded-md bg-bg" />
+  </div>
+);
 
 const formatPrice = (price: number) => `Rp ${price.toLocaleString("id-ID")}`;
 
@@ -11,59 +31,76 @@ const ProductCard = ({
   onEdit,
 }: {
   product: ProductItem;
-  onEdit: (product: ProductItem) => void;
+
+  onEdit?: (product: ProductItem) => void;
 }) => (
-  <div className="flex flex-col gap-4 bg-containerbg p-2 rounded-xl border border-stroke w-fit">
-    <img
-      src={product.image || undefined}
+  <div className="flex flex-col gap-4 bg-containerbg p-2 rounded-xl border border-stroke w-full h-full">
+    <InventoryImage
+      src={product.image}
       alt={product.name}
-      className="w-43.5 h-30 object-cover"
+      width={174}
+      height={120}
+      fit="contain"
+      iconSize={40}
+      className="w-full h-30 rounded"
     />
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <p className="font-semibold text-[16px]">{formatPrice(product.price)}</p>
-      <p className="text-[14px] text-textsecondary">{product.name}</p>
       <p
-        className={`text-xs ${
-          product.stock === 0
-            ? "text-warning"
-            : product.stock <= 5
-              ? "text-alert"
-              : "text-primarygreen"
-        }`}
+        title={product.name}
+        className="text-[14px] text-textsecondary line-clamp-2 wrap-break-word"
+      >
+        {product.name}
+      </p>
+      <p
+        className={`text-xs ${product.stock === 0
+          ? "text-warning"
+          : product.stock <= 5
+            ? "text-alert"
+            : "text-primarygreen"
+          }`}
       >
         {product.stock} in stock
       </p>
     </div>
 
-    <button
-      type="button"
-      aria-label={`Edit ${product.name}`}
-      onClick={() => onEdit(product)}
-      className="bg-accent py-2 text-white rounded-md flex justify-center items-center gap-1 cursor-pointer"
-    >
-      <SquarePen size={12} />
-      <span className="text-sm">Edit</span>
-    </button>
+    {onEdit && (
+      <button
+        type="button"
+        aria-label={`Edit ${product.name}`}
+        onClick={() => onEdit(product)}
+        className="mt-auto bg-accent py-2 text-white rounded-md flex justify-center items-center gap-1 cursor-pointer"
+      >
+        <SquarePen size={12} />
+        <span className="text-sm">Edit</span>
+      </button>
+    )}
   </div>
 );
 
 const Category = () => {
-  const { categories, products } = useInventory();
-  const location = useLocation();
+  const { categories, products, isLoading, loadError, canManageInventory } =
+    useInventory();
+  const [searchParams] = useSearchParams();
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(
     null
   );
   const [searchQuery, setSearchQuery] = useState("");
 
-  const stateCategoryId = (location.state as { categoryId?: number } | null)
-    ?.categoryId;
-  const currentCategory =
-    categories.find((c) => c.id === stateCategoryId) ?? categories[0];
+  const editProduct = canManageInventory
+    ? (product: ProductItem) => {
+      setEditingProduct(product);
+      setIsAddProductOpen(true);
+    }
+    : undefined;
+
+  const categoryId = Number(searchParams.get("id"));
+  const currentCategory = categories.find((c) => c.id === categoryId);
 
   const categoryTitle = currentCategory
     ? currentCategory.name.charAt(0).toUpperCase() +
-      currentCategory.name.slice(1)
+    currentCategory.name.slice(1)
     : "Category";
 
   const categoryProducts = products.filter(
@@ -79,16 +116,31 @@ const Category = () => {
   );
   const inStock = categoryProducts.filter((p) => p.stock > 5);
 
+  const backLink = (
+    <Link
+      to="/inventory"
+      aria-label="Back to inventory"
+      className="w-fit cursor-pointer"
+    >
+      <ArrowLeft size={52} />
+    </Link>
+  );
+
+  if (!isLoading && !loadError && !currentCategory) {
+    return (
+      <div className="mt-5 h-fit w-full">
+        {backLink}
+        <p className="text-textsecondary text-[16px] text-center mt-20">
+          Category not found.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-5 h-fit w-full">
       <div className="flex flex-col gap-10 mb-20">
-        <Link
-          to="/inventory"
-          aria-label="Back to inventory"
-          className="w-fit cursor-pointer"
-        >
-          <ArrowLeft size={52} />
-        </Link>
+        {backLink}
         <h1 className="font-bold text-[40px]">{categoryTitle}</h1>
       </div>
 
@@ -118,18 +170,23 @@ const Category = () => {
         />
       </div>
 
-      <button
-        className="bg-accent text-white font-medium text-xl rounded-[10px] px-10 py-4 my-12 cursor-pointer"
-        onClick={() => {
-          setEditingProduct(null);
-          setIsAddProductOpen(true);
-        }}
-        type="button"
-      >
-        Add new product
-      </button>
+      <InventoryLoadError />
 
-      {isAddProductOpen && (
+      {canManageInventory && (
+        <button
+          className="bg-accent text-white font-medium text-xl rounded-[10px] px-10 py-4 my-12 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={!currentCategory}
+          onClick={() => {
+            setEditingProduct(null);
+            setIsAddProductOpen(true);
+          }}
+          type="button"
+        >
+          Add new product
+        </button>
+      )}
+
+      {canManageInventory && isAddProductOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           onClick={() => {
@@ -155,8 +212,15 @@ const Category = () => {
         </div>
       )}
 
-      <div className="flex flex-col gap-11.5 mt-20">
-        {categoryProducts.length === 0 ? (
+      <div className="flex flex-col gap-11.5 mt-20" aria-busy={isLoading}>
+        {isLoading && !loadError ? (
+          <div className={PRODUCT_GRID_CLASS}>
+            <p className="sr-only" role="status">Loading products</p>
+            {Array.from({ length: 6 }, (_, index) => (
+              <ProductCardSkeleton key={index} />
+            ))}
+          </div>
+        ) : loadError ? null : categoryProducts.length === 0 ? (
           <p className="text-textsecondary text-[16px] text-center">
             the products will be displayed here
           </p>
@@ -165,15 +229,12 @@ const Category = () => {
             {outOfStock.length > 0 && (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-warning">Out of stock</p>
-                <div className="grid grid-cols-6 gap-2">
+                <div className={PRODUCT_GRID_CLASS}>
                   {outOfStock.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
-                      onEdit={(p) => {
-                        setEditingProduct(p);
-                        setIsAddProductOpen(true);
-                      }}
+                      onEdit={editProduct}
                     />
                   ))}
                 </div>
@@ -183,15 +244,12 @@ const Category = () => {
             {almostOutOfStock.length > 0 && (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-alert">Almost out of stock</p>
-                <div className="grid grid-cols-6 gap-2">
+                <div className={PRODUCT_GRID_CLASS}>
                   {almostOutOfStock.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
-                      onEdit={(p) => {
-                        setEditingProduct(p);
-                        setIsAddProductOpen(true);
-                      }}
+                      onEdit={editProduct}
                     />
                   ))}
                 </div>
@@ -201,15 +259,12 @@ const Category = () => {
             {inStock.length > 0 && (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-primarygreen">in stock</p>
-                <div className="grid grid-cols-6 gap-2">
+                <div className={PRODUCT_GRID_CLASS}>
                   {inStock.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
-                      onEdit={(p) => {
-                        setEditingProduct(p);
-                        setIsAddProductOpen(true);
-                      }}
+                      onEdit={editProduct}
                     />
                   ))}
                 </div>

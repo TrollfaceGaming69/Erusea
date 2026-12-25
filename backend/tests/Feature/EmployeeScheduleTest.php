@@ -101,14 +101,14 @@ class EmployeeScheduleTest extends TestCase
                 ['day' => 'Wednesday', 'start_time' => '13:00', 'end_time' => '21:00'],
                 ['day' => 'Monday', 'start_time' => '08:00', 'end_time' => '16:00'],
             ],
-            'permissions' => ['View Finance', 'Manage Transaction'],
+            'permissions' => ['Manage Inventory', 'Manage Transaction'],
         ])
             ->assertOk()
             ->assertJsonPath('data.shifts', [
                 ['day' => 'Monday', 'start_time' => '08:00', 'end_time' => '16:00'],
                 ['day' => 'Wednesday', 'start_time' => '13:00', 'end_time' => '21:00'],
             ])
-            ->assertJsonPath('data.permissions', ['Manage Transaction', 'View Finance']);
+            ->assertJsonPath('data.permissions', ['Manage Transaction', 'Manage Inventory']);
 
         $this->assertSame(2, $employee->shifts()->count());
         $this->assertSame(2, $employee->permissions()->count());
@@ -116,7 +116,7 @@ class EmployeeScheduleTest extends TestCase
         $this->getJson('/api/admin/employees')
             ->assertOk()
             ->assertJsonPath('data.0.shifts.1.day', 'Wednesday')
-            ->assertJsonPath('data.0.permissions', ['Manage Transaction', 'View Finance']);
+            ->assertJsonPath('data.0.permissions', ['Manage Transaction', 'Manage Inventory']);
     }
 
     public function test_a_new_employee_starts_with_every_day_off_and_no_permissions(): void
@@ -136,7 +136,7 @@ class EmployeeScheduleTest extends TestCase
         $employee = $this->employee();
         $monday = $this->scheduleShift($employee, Weekday::Monday);
         $this->scheduleShift($employee, Weekday::Tuesday);
-        EmployeePermission::factory()->create(['id_employee' => $employee->id_employee, 'permission' => Permission::ViewFinance]);
+        EmployeePermission::factory()->create(['id_employee' => $employee->id_employee, 'permission' => Permission::ManageInventory]);
 
         $this->saveEmployee($employee, [
             'shifts' => [
@@ -238,10 +238,10 @@ class EmployeeScheduleTest extends TestCase
             ],
             'an unknown permission' => [
                 ['permissions' => ['Delete Store']],
-                ['permissions.0' => 'Permission must be one of: Manage Transaction, Manage Inventory, View Finance, Manage Employees'],
+                ['permissions.0' => 'Permission must be one of: Manage Transaction, Manage Inventory'],
             ],
             'the same permission twice' => [
-                ['permissions' => ['View Finance', 'View Finance']],
+                ['permissions' => ['Manage Inventory', 'Manage Inventory']],
                 ['permissions.0' => 'Each permission can only be granted once', 'permissions.1' => 'Each permission can only be granted once'],
             ],
         ];

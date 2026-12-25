@@ -28,7 +28,10 @@ export type ApiAdmin = {
   store: ApiStore | null
 }
 
-/** An employee's own account. "pending" until the store's admin approves it. */
+/**
+ * An employee's own account. "pending" until the store's admin approves it.
+ * "permissions" lists what the admin has allowed, such as "Manage Inventory".
+ */
 export type ApiUser = {
   id: number
   name: string
@@ -36,7 +39,53 @@ export type ApiUser = {
   status: "pending" | "approved"
   role: string | null
   phone_num: string | null
+  permissions: string[]
   store: ApiStore
+}
+
+/** A product category. "img_url" is its ImageKit URL, or null without an image. */
+export type ApiCategory = {
+  id: number
+  category_name: string
+  unit: string
+  desc: string | null
+  img_url: string | null
+}
+
+/** A product with its price, stock and unit. "id_cat" is its category's ID. */
+export type ApiProduct = {
+  id: number
+  id_cat: number
+  product_name: string
+  desc: string | null
+  img_url: string | null
+  price: number
+  stock: number
+  measurement_unit: string
+}
+
+/**
+ * The fields of a category form. When editing, fields left out stay as they
+ * are. "image" uploads a new image; "remove_image" clears the current one.
+ */
+export type CategoryInput = {
+  category_name?: string
+  unit?: string
+  desc?: string | null
+  image?: File | null
+  remove_image?: boolean
+}
+
+/** The fields of a product form, with the same rules as CategoryInput. */
+export type ProductInput = {
+  id_cat?: number
+  product_name?: string
+  price?: number
+  stock?: number
+  measurement_unit?: string
+  desc?: string | null
+  image?: File | null
+  remove_image?: boolean
 }
 
 export type ApiApplicant = {
@@ -103,6 +152,58 @@ export type EmployeeChanges = {
   permissions?: string[]
 }
 
+/** One line item inside a saved transaction. */
+export type ApiTransactionItem = {
+  name: string
+  unit: string
+  unit_price: number
+  quantity: number
+  subtotal: number
+  img_url: string | null
+}
+
+/** A completed sale returned by the transactions endpoints. */
+export type ApiTransaction = {
+  code: string
+  transaction_date: string
+  payment_method: "cash" | "debit"
+  cashier_name: string
+  subtotal: number
+  tax: number
+  total: number
+  items?: ApiTransactionItem[]
+}
+
+export type ApiTransactionPage = {
+  data: ApiTransaction[]
+  meta: {
+    current_page: number
+    last_page: number
+    per_page: number
+    total: number
+  }
+}
+
+export type ApiTransactionSummary = {
+  today_total: number
+  today_count: number
+  recent: ApiTransaction[]
+}
+
+export type TransactionFilters = {
+  search?: string
+  method?: "cash" | "debit"
+  range?: "day" | "week" | "month"
+  page?: number
+}
+
+export type CreateTransactionInput = {
+  transaction_code: string
+  payment_method: "cash" | "debit"
+  items: { id_product: number; quantity: number }[]
+  total: number
+}
+
 const CONNECTION_ERROR_MESSAGE = "Couldn't reach the server. Check your connection and try again."
 const FALLBACK_ERROR_MESSAGE = "Something went wrong. Please try again."
 
@@ -114,12 +215,19 @@ const FALLBACK_ERROR_MESSAGE = "Something went wrong. Please try again."
 export class ApiError extends Error {
   readonly status: number | null
   readonly fieldErrors: Record<string, string>
+  readonly body: Record<string, unknown>
 
-  constructor(status: number | null, message: string, fieldErrors: Record<string, string> = {}) {
+  constructor(
+    status: number | null,
+    message: string,
+    fieldErrors: Record<string, string> = {},
+    body: Record<string, unknown> = {}
+  ) {
     super(message)
     this.name = "ApiError"
     this.status = status
     this.fieldErrors = fieldErrors
+    this.body = body
   }
 }
 
@@ -142,12 +250,20 @@ const toApiError = (error: unknown): ApiError => {
   }
 
   const message = typeof body.message === "string" && body.message ? body.message : FALLBACK_ERROR_MESSAGE
-  return new ApiError(error.response.status, message, fieldErrors)
+  return new ApiError(error.response.status, message, fieldErrors, body as Record<string, unknown>)
 }
 
 const request = async <T>(send: () => Promise<{ data: { data: T } }>): Promise<T> => {
   try {
     return (await send()).data.data
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+const requestBody = async <T>(send: () => Promise<{ data: T }>): Promise<T> => {
+  try {
+    return (await send()).data
   } catch (error) {
     throw toApiError(error)
   }
@@ -167,10 +283,38 @@ const ensureCsrfCookie = async () => {
   await csrfCookieRequest
 }
 
-const send = async <T>(method: "post" | "patch", url: string, body?: object): Promise<T> => {
+const send = async <T>(method: "post" | "patch" | "delete", url: string, body?: object | FormData): Promise<T> => {
   await ensureCsrfCookie()
-  return request<T>(() => http[method](url, body))
+  return request<T>(() => (method === "delete" ? http.delete(url) : http[method](url, body)))
 }
+
+/**
+ * Build the multipart body for a category or product form. Fields left out
+ * are not sent, null becomes an empty value (which Laravel reads as null),
+ * and true/false become "1"/"0", which Laravel's boolean rule accepts.
+ *
+ * Editing sets "_method=PATCH" and is sent as POST, because PHP only reads
+ * uploaded files from POST requests.
+ */
+export const toFormData = (fields: Record<string, string | number | boolean | File | null | undefined>, method?: "PATCH") => {
+  const body = new FormData()
+  if (method) body.append("_method", method)
+
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined) continue
+    if (value instanceof File) body.append(name, value)
+    else if (typeof value === "boolean") body.append(name, value ? "1" : "0")
+    else body.append(name, value === null ? "" : String(value))
+  }
+
+  return body
+}
+
+/**
+ * The API prefix of whoever is logged in. Admins and employees reach the
+ * same inventory endpoints under their own prefix.
+ */
+export const inventoryBase = () => (sessionStorage.getItem("role") === "user" ? "/api/user" : "/api/admin")
 
 export const registerAdmin = (details: AccountDetails) => send<ApiAdmin>("post", "/api/admin/register", details)
 
@@ -191,9 +335,56 @@ export const updateEmployee = (id: number, changes: EmployeeChanges) =>
 
 export const logoutAdmin = () => send<null>("post", "/api/admin/logout")
 
+export const fetchAdminMe = () => request<ApiAdmin>(() => http.get("/api/admin/me"))
+
 export const registerEmployee = (details: AccountDetails & { store_code: string }) =>
   send<ApiUser>("post", "/api/user/register", details)
 
 export const loginEmployee = (credentials: Credentials) => send<ApiUser>("post", "/api/user/login", credentials)
 
 export const logoutEmployee = () => send<null>("post", "/api/user/logout")
+
+export const fetchMe = () => request<ApiUser>(() => http.get("/api/user/me"))
+
+export const fetchCategories = () => request<ApiCategory[]>(() => http.get(`${inventoryBase()}/categories`))
+
+export const createCategory = (input: CategoryInput) =>
+  send<ApiCategory>("post", `${inventoryBase()}/categories`, toFormData(input))
+
+export const updateCategory = (id: number, input: CategoryInput) =>
+  send<ApiCategory>("post", `${inventoryBase()}/categories/${id}`, toFormData(input, "PATCH"))
+
+/** Also deletes the category's products, and every image they used. */
+export const deleteCategory = (id: number) => send<null>("delete", `${inventoryBase()}/categories/${id}`)
+
+export const fetchProducts = () => request<ApiProduct[]>(() => http.get(`${inventoryBase()}/products`))
+
+export const createProduct = (input: ProductInput) =>
+  send<ApiProduct>("post", `${inventoryBase()}/products`, toFormData(input))
+
+export const updateProduct = (id: number, input: ProductInput) =>
+  send<ApiProduct>("post", `${inventoryBase()}/products/${id}`, toFormData(input, "PATCH"))
+
+export const deleteProduct = (id: number) => send<null>("delete", `${inventoryBase()}/products/${id}`)
+
+export const fetchTransactions = (filters: TransactionFilters = {}) => {
+  const params: Record<string, string | number> = {}
+  if (filters.search) params.search = filters.search
+  if (filters.method) params.method = filters.method
+  if (filters.range) params.range = filters.range
+  if (filters.page !== undefined) params.page = filters.page
+
+  return requestBody<ApiTransactionPage>(() => http.get(`${inventoryBase()}/transactions`, { params }))
+}
+
+export const fetchTransactionSummary = () =>
+  request<ApiTransactionSummary>(() => http.get(`${inventoryBase()}/transactions/summary`))
+
+export const fetchTransaction = (code: string) =>
+  request<ApiTransaction>(() => http.get(`${inventoryBase()}/transactions/${encodeURIComponent(code)}`))
+
+export const deleteTransaction = (code: string) =>
+  send<null>("delete", `${inventoryBase()}/transactions/${encodeURIComponent(code)}`)
+
+export const createTransaction = (order: CreateTransactionInput) =>
+  send<ApiTransaction>("post", "/api/user/transactions", order)

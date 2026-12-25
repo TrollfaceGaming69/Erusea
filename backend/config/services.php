@@ -28,6 +28,19 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    | Category and product images are uploaded to ImageKit by the backend.
+    | Only the private key is secret; it never leaves the server. Images go
+    | into the "Categories" and "Products" subfolders of "folder".
+    */
+    'imagekit' => [
+        'private_key' => env('IMAGEKIT_PRIVATE_KEY'),
+        'folder' => env('IMAGEKIT_FOLDER', '/Erusea'),
+        'upload_url' => 'https://upload.imagekit.io/api/v1/files/upload',
+        'api_url' => 'https://api.imagekit.io/v1',
+        'timeout' => 20,
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

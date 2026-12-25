@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { AccountProvider } from '../context/AccountContext'
+import { InventoryProvider } from '../context/InventoryContext'
 import * as api from '../lib/api'
 import { ApiError } from '../lib/api'
 import StoreCreation from './StoreCreation'
@@ -21,10 +23,14 @@ const createdStore = {
 const renderStoreCreation = () =>
   render(
     <MemoryRouter initialEntries={['/store-creation']}>
-      <Routes>
-        <Route path="/store-creation" element={<StoreCreation />} />
-        <Route path="/dashboard" element={<h1>Dashboard page</h1>} />
-      </Routes>
+      <InventoryProvider>
+        <AccountProvider>
+          <Routes>
+            <Route path="/store-creation" element={<StoreCreation />} />
+            <Route path="/dashboard" element={<h1>Dashboard page</h1>} />
+          </Routes>
+        </AccountProvider>
+      </InventoryProvider>
     </MemoryRouter>
   )
 

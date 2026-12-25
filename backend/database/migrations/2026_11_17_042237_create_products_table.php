@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('product_name');
             $table->text('desc')->nullable();
             $table->string('img_url')->nullable();
+            $table->string('img_file_id')->nullable();
             $table->timestamps();
         });
     }

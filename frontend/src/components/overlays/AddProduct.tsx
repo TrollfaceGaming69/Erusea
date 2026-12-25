@@ -1,6 +1,15 @@
 import { useState, useRef, useEffect } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
 import { useInventory, type ProductItem } from "../../context/InventoryContext";
+import { toFormErrors } from "../../lib/formErrors";
+import { formatPriceInput, parsePrice } from "../../lib/price";
+import {
+  ACCEPTED_IMAGE_TYPES,
+  IMAGE_HINT,
+  prepareImageForUpload,
+  validateImageFile,
+} from "../../lib/image";
+import ConfirmDelete from "./ConfirmDelete";
 
 type AddProductProps = {
   onClose: () => void;
@@ -13,21 +22,37 @@ type ProductErrors = {
   category?: string;
   price?: string;
   unit?: string;
+  stock?: string;
+  description?: string;
+  image?: string;
 };
+
+// Where the API's field errors are shown in this form
+const API_FIELDS = {
+  product_name: "name",
+  id_cat: "category",
+  price: "price",
+  measurement_unit: "unit",
+  stock: "stock",
+  desc: "description",
+  image: "image",
+} as const;
 
 const AddProduct = ({
   onClose,
   defaultCategoryId,
   productToEdit,
 }: AddProductProps) => {
-  const { categories, addProduct, updateProduct } = useInventory();
+  const { categories, addProduct, updateProduct, deleteProduct } =
+    useInventory();
+  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
   const isEditMode = Boolean(productToEdit);
   const [name, setName] = useState(productToEdit?.name ?? "");
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     productToEdit?.categoryId ?? defaultCategoryId ?? null
   );
   const [price, setPrice] = useState(
-    productToEdit ? String(productToEdit.price) : ""
+    productToEdit ? formatPriceInput(productToEdit.price) : ""
   );
   const [unit, setUnit] = useState(productToEdit?.unit ?? "");
   const [stock, setStock] = useState(
@@ -36,9 +61,14 @@ const AddProduct = ({
   const [description, setDescription] = useState(
     productToEdit?.description ?? ""
   );
-  const [image, setImage] = useState(productToEdit?.image ?? "");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState("");
+  const [removeImage, setRemoveImage] = useState(false);
   const [errors, setErrors] = useState<ProductErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -62,20 +92,42 @@ const AddProduct = ({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // A file that's too big or not an image is rejected right away, and the
+  // previously chosen file stays
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+
+    const imageError = validateImageFile(file);
+    setErrors((prev) => ({ ...prev, image: imageError ?? undefined }));
+    if (imageError) return;
+
     setFileName(file.name);
-    setImage(URL.createObjectURL(file));
+    setImageFile(file);
+    setRemoveImage(false);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const confirmDelete = async (id: number) => {
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteProduct(id);
+      onClose();
+    } catch (error) {
+      setDeleteError(toFormErrors(error, {}).formError);
+      setIsDeleting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const newErrors: ProductErrors = {};
 
     const trimmedName = name.trim();
     const trimmedUnit = unit.trim();
-    const numericPrice = Number(price.replace(/[^0-9.]/g, ""));
+    const numericPrice = parsePrice(price);
 
     if (!trimmedName) {
       newErrors.name = "Product name is required";
@@ -83,40 +135,56 @@ const AddProduct = ({
     if (!selectedCategoryId) {
       newErrors.category = "Please select a category";
     }
-    if (!price.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
+    if (numericPrice === null) {
       newErrors.price = "Please enter a valid price";
     }
     if (!trimmedUnit) {
       newErrors.unit = "Unit is required";
     }
 
-    if (Object.keys(newErrors).length > 0 || !selectedCategoryId) {
+    if (
+      Object.keys(newErrors).length > 0 ||
+      !selectedCategoryId ||
+      numericPrice === null
+    ) {
       setErrors(newErrors);
       return;
     }
 
-    const payload = {
-      name: trimmedName,
-      categoryId: selectedCategoryId,
-      price: numericPrice,
-      unit: trimmedUnit,
-      stock: Math.max(0, parseInt(stock || "0", 10) || 0),
-      image,
-      description: description.trim(),
-    };
+    setErrors({});
+    setFormError(null);
+    setIsSaving(true);
 
-    if (productToEdit) {
-      updateProduct(productToEdit.id, payload);
-    } else {
-      addProduct(payload);
+    try {
+      const payload = {
+        name: trimmedName,
+        categoryId: selectedCategoryId,
+        price: numericPrice,
+        unit: trimmedUnit,
+        stock: Math.max(0, parseInt(stock || "0", 10) || 0),
+        description: description.trim(),
+        imageFile: imageFile && (await prepareImageForUpload(imageFile)),
+        ...(removeImage ? { removeImage: true } : {}),
+      };
+
+      if (productToEdit) {
+        await updateProduct(productToEdit.id, payload);
+      } else {
+        await addProduct(payload);
+      }
+      onClose();
+    } catch (error) {
+      // The overlay stays open so nothing typed is lost
+      const { fieldErrors, formError: message } = toFormErrors(error, API_FIELDS);
+      setErrors(fieldErrors);
+      setFormError(message);
+      setIsSaving(false);
     }
-
-    onClose();
   };
 
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={(e) => void handleSubmit(e)}
       className="bg-containerbg rounded-3xl w-285.5"
     >
       <div className="flex gap-4 items-center px-10 py-6 border-b border-stroke">
@@ -264,7 +332,11 @@ const AddProduct = ({
             <label htmlFor="product-stock" className="">
               Stock
             </label>
-            <div className="border border-stroke rounded-xl flex items-center justify-between px-2">
+            <div
+              className={`border rounded-xl flex items-center justify-between px-2 ${
+                errors.stock ? "border-warning" : "border-stroke"
+              }`}
+            >
               <input
                 id="product-stock"
                 type="text"
@@ -274,6 +346,9 @@ const AddProduct = ({
                 onChange={(e) => {
                   const digitsOnly = e.target.value.replace(/[^0-9]/g, "");
                   setStock(digitsOnly);
+                  if (errors.stock) {
+                    setErrors((prev) => ({ ...prev, stock: undefined }));
+                  }
                 }}
                 className="w-full py-3 outline-none bg-transparent"
               />
@@ -302,6 +377,9 @@ const AddProduct = ({
                 </button>
               </div>
             </div>
+            {errors.stock && (
+              <p className="text-sm text-warning">{errors.stock}</p>
+            )}
           </div>
         </div>
 
@@ -310,11 +388,16 @@ const AddProduct = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept={ACCEPTED_IMAGE_TYPES}
+            aria-label="Product image file"
             onChange={handleFileChange}
             className="hidden"
           />
-          <div className="flex justify-start px-5 py-2 border border-stroke rounded-xl">
+          <div
+            className={`flex justify-start px-5 py-2 border rounded-xl ${
+              errors.image ? "border-warning" : "border-stroke"
+            }`}
+          >
             <div className="flex justify-between gap-4 items-center">
               <button
                 type="button"
@@ -324,10 +407,26 @@ const AddProduct = ({
                 <span className="font-medium text-[16px]">Choose file</span>
               </button>
               <p className="text-[16px] text-textsecondary">
-                {fileName || "No file chosen"}
+                {removeImage
+                  ? "The image will be removed"
+                  : fileName ||
+                    (productToEdit?.image ? "Keeping the current image" : "No file chosen")}
               </p>
+              {productToEdit?.image && !imageFile && (
+                <button
+                  type="button"
+                  onClick={() => setRemoveImage((prev) => !prev)}
+                  className="text-sm text-warning cursor-pointer underline"
+                >
+                  {removeImage ? "Undo" : "Remove image"}
+                </button>
+              )}
             </div>
           </div>
+          <p className="text-sm text-textsecondary">{IMAGE_HINT}</p>
+          {errors.image && (
+            <p className="text-sm text-warning">{errors.image}</p>
+          )}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -338,20 +437,64 @@ const AddProduct = ({
             id="product-description"
             placeholder="product description"
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="border border-stroke rounded-xl py-3 px-2"
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (errors.description) {
+                setErrors((prev) => ({ ...prev, description: undefined }));
+              }
+            }}
+            className={`border rounded-xl py-3 px-2 ${
+              errors.description ? "border-warning" : "border-stroke"
+            }`}
           />
+          {errors.description && (
+            <p className="text-sm text-warning">{errors.description}</p>
+          )}
         </div>
       </div>
 
-      <div className="flex justify-end px-11.75 pb-10">
+      {formError && (
+        <p
+          role="alert"
+          className="mx-11.75 mb-6 rounded-xl bg-secwarning px-4 py-3 text-sm text-warning"
+        >
+          {formError}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-4 px-11.75 pb-10">
         <button
           type="submit"
-          className="font-medium text-xl bg-accent rounded-xl px-8 py-4 text-white cursor-pointer"
+          disabled={isSaving}
+          className="font-medium text-xl bg-accent rounded-xl px-8 py-4 text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isEditMode ? "Save Changes" : "Add Product"}
+          {isSaving ? "Saving…" : isEditMode ? "Save Changes" : "Add Product"}
         </button>
+        {isEditMode && (
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => {
+              setDeleteError(null);
+              setIsConfirmDeleteOpen(true);
+            }}
+            className="font-medium text-xl bg-warning rounded-xl px-8 py-4 text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Delete Product
+          </button>
+        )}
       </div>
+
+      {productToEdit && isConfirmDeleteOpen && (
+        <ConfirmDelete
+          title="Delete product?"
+          message={`"${productToEdit.name}" will be deleted. This can't be undone.`}
+          isDeleting={isDeleting}
+          error={deleteError}
+          onCancel={() => setIsConfirmDeleteOpen(false)}
+          onConfirm={() => void confirmDelete(productToEdit.id)}
+        />
+      )}
     </form>
   );
 };

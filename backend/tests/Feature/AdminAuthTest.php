@@ -373,4 +373,18 @@ class AdminAuthTest extends TestCase
 
         $this->postJson('/api/admin/login', $wrongLogin)->assertUnprocessable();
     }
+
+    public function test_admin_logout_preserves_an_active_employee_session(): void
+    {
+        $admin = Admin::factory()->create();
+        $user = User::factory()->create();
+
+        $this->actingAs($admin, 'admin');
+        $this->actingAs($user, 'web');
+
+        $this->postJson('/api/admin/logout')->assertOk();
+
+        $this->assertGuest('admin');
+        $this->assertAuthenticatedAs($user, 'web');
+    }
 }

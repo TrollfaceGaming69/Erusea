@@ -106,6 +106,7 @@ class UserAuthTest extends TestCase
                 'status' => 'pending',
                 'role' => null,
                 'phone_num' => null,
+                'permissions' => [],
                 'store' => $this->expectedStore(),
             ],
         ]);
@@ -242,6 +243,7 @@ class UserAuthTest extends TestCase
                     'status' => 'approved',
                     'role' => 'Cashier',
                     'phone_num' => '+62 812-3456-789',
+                    'permissions' => [],
                     'store' => $this->expectedStore(),
                 ],
             ]);

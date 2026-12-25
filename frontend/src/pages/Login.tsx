@@ -1,6 +1,8 @@
 import { Clock } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { useAccount } from "../context/AccountContext";
+import { useResetInventory } from "../context/InventoryContext";
 import {
   ApiError,
   loginAdmin,
@@ -49,6 +51,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const Login = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const resetInventory = useResetInventory();
+  const { refresh } = useAccount();
 
   const userType: "admin" | "user" = searchParams.get("type") === "user" ? "user" : "admin";
   // "?mode=login" opens the login form, for example after logging out
@@ -160,8 +164,13 @@ const Login = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  // Remember the role so the dashboard keeps the right variant across navigation
-  const rememberRole = () => localStorage.setItem("role", userType);
+  // Remember the role so the dashboard keeps the right variant across
+  // navigation, and forget any inventory loaded for a previous account
+  const rememberRole = () => {
+    sessionStorage.setItem("role", userType);
+    resetInventory();
+    refresh();
+  };
 
   const logIn = async () => {
     const credentials = {

@@ -1,7 +1,9 @@
 import { ChevronDown } from "lucide-react"
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import { useNavigate } from "react-router-dom"
+import { useAccount } from "../context/AccountContext"
 import { ApiError, createStore } from "../lib/api"
+
 
 // Steps built so far. Raise this when you add the next step.
 const totalSteps = 6
@@ -198,6 +200,7 @@ const stepByApiField: Record<string, number> = {
 
 const StoreCreation = () => {
   const navigate = useNavigate()
+  const { refresh } = useAccount()
   const [step, setStep] = useState(1)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [storeName, setStoreName] = useState("")
@@ -257,6 +260,12 @@ const StoreCreation = () => {
     } else if (step < totalSteps) {
       setStep(step + 1)
     }
+  }
+
+  // Reloads the account first, so RequireAuth knows the store exists
+  const finish = () => {
+    refresh()
+    navigate("/dashboard")
   }
 
   const fieldBorder = error ? "border-warning" : "border-stroke"
@@ -411,7 +420,7 @@ const StoreCreation = () => {
             <button
             type="button"
             className="bg-accent text-white font-medium text-xl rounded-[10px] w-full max-w-100 h-16 mt-12 cursor-pointer"
-            onClick={() => navigate("/dashboard")}
+            onClick={finish}
             >
               Finish
             </button>

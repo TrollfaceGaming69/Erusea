@@ -90,10 +90,9 @@ class UserAuthController extends Controller
     }
 
     /**
-     * End the session, record today's check-out time and show the employee
-     * as Inactive straight away. This
-     * also logs out an admin using the same browser, because both guards
-     * share one session.
+     * End the employee session, record today's check-out time and show the
+     * employee as Inactive straight away. Keeps the shared session alive if an
+     * admin is still logged in on the "admin" guard in another tab.
      */
     public function logout(Request $request): JsonResponse
     {
@@ -103,8 +102,10 @@ class UserAuthController extends Controller
         $user->markAsInactive();
 
         Auth::guard('web')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        if (! Auth::guard('admin')->check()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json([
             'message' => 'Logged out.',
@@ -129,7 +130,7 @@ class UserAuthController extends Controller
      */
     private function userResponse(string $message, User $user, int $status = Response::HTTP_OK): JsonResponse
     {
-        $user->loadMissing(['store', 'employee']);
+        $user->loadMissing(['store', 'employee.permissions']);
 
         return response()->json([
             'message' => $message,

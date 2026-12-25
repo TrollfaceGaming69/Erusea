@@ -3,6 +3,7 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
@@ -22,6 +23,11 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->withHeader('Referer', self::FRONTEND_URL);
+
+        // No test may reach a real service such as ImageKit. A request that
+        // no Http::fake() answers fails the test.
+        Http::preventStrayRequests();
+        config(['services.imagekit.private_key' => null]);
     }
 
     /**

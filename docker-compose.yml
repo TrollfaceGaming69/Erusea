@@ -23,6 +23,7 @@ services:
         HOST_GID: ${HOST_GID:-1000}
     volumes:
       - ./backend:/var/www/html
+      - backend_vendor:/var/www/html/vendor
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     environment:
@@ -69,3 +70,4 @@ services:
 volumes:
   db_data:
   frontend_node_modules:
+  backend_vendor:

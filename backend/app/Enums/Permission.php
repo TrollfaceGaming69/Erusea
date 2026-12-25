@@ -10,6 +10,15 @@ enum Permission: string
 {
     case ManageTransaction = 'Manage Transaction';
     case ManageInventory = 'Manage Inventory';
-    case ViewFinance = 'View Finance';
-    case ManageEmployees = 'Manage Employees';
+
+    /**
+     * Get the action name used in permission-denied messages.
+     */
+    public function action(): string
+    {
+        return match ($this) {
+            self::ManageTransaction => 'manage transactions',
+            self::ManageInventory => 'manage inventory',
+        };
+    }
 }

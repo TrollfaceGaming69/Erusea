@@ -1,5 +1,5 @@
 import { ChevronDown, Search } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import ManageEmployee, {
   type AttendanceRecord,
   type Employee,
@@ -20,6 +20,10 @@ import {
 } from "../lib/api"
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+const roleFilters = ["All Roles", "Cashier", "Stock Keeper", "Manager", "No role yet"] as const
+
+type RoleFilter = (typeof roleFilters)[number]
 
 // The API lists only working days, so every other day is shown as a day off.
 const toShiftDays = (apiShifts: ApiShift[]): ShiftDay[] =>
@@ -81,6 +85,10 @@ const EmployeeManagement = () => {
   const [managingEmployeeId, setManagingEmployeeId] = useState<number | null>(null)
   const managingEmployee = employees.find((employee) => employee.id === managingEmployeeId)
   const closeManageEmployee = () => setManagingEmployeeId(null)
+  const [search, setSearch] = useState("")
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("All Roles")
+  const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false)
+  const roleMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let isCurrent = true
@@ -103,8 +111,29 @@ const EmployeeManagement = () => {
     }
   }, [])
 
+  // Close the role menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (roleMenuRef.current && !roleMenuRef.current.contains(event.target as Node)) {
+        setIsRoleMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
+
   const activeCount = employees.filter((employee) => employee.status === "Active").length
   const inactiveCount = employees.length - activeCount
+
+  const query = search.trim().toLowerCase()
+  const filteredEmployees = employees.filter((employee) => {
+    const matchesSearch =
+      employee.name.toLowerCase().includes(query) || employee.email.toLowerCase().includes(query)
+    const matchesRole =
+      roleFilter === "All Roles" ||
+      (roleFilter === "No role yet" ? !employee.role : employee.role === roleFilter)
+    return matchesSearch && matchesRole
+  })
 
   const acceptApplicant = async (applicant: ApiApplicant) => {
     setBusyApplicantId(applicant.id)
@@ -263,12 +292,53 @@ const EmployeeManagement = () => {
         <div className="flex justify-between gap-6">
           <div className="flex gap-2 px-3 py-3 bg-containerbg rounded-xl border-stroke border mt-5 mb-10 grow items-center">
             <Search className="text-textsecondary" size={16}/>
-            <p className="text-textsecondary text-[16px] fhd:text-sm">Search by name or email…</p>
+            <input
+              type="text"
+              placeholder="Search by name or email…"
+              aria-label="Search by name or email"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="w-full bg-transparent text-[16px] fhd:text-sm outline-none placeholder:text-textsecondary"
+            />
           </div>
-        
-          <div className="flex gap-2 p-3 bg-containerbg rounded-xl border border-stroke mt-5 mb-10 items-center cursor-pointer">
-              <p className="text-sm font-medium">All Roles</p>
-              <ChevronDown size={16}/>
+
+          <div ref={roleMenuRef} className="relative flex mt-5 mb-10">
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={isRoleMenuOpen}
+              onClick={() => setIsRoleMenuOpen((isOpen) => !isOpen)}
+              className="flex gap-2 p-3 bg-containerbg rounded-xl border border-stroke items-center cursor-pointer"
+            >
+              <span className="text-sm font-medium whitespace-nowrap">{roleFilter}</span>
+              <ChevronDown size={16} aria-hidden="true"/>
+            </button>
+
+            {isRoleMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Filter by role"
+                className="absolute top-full right-0 mt-1 z-10 w-44 overflow-hidden rounded-xl border border-stroke bg-containerbg shadow-lg"
+              >
+                {roleFilters.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="option"
+                    aria-selected={option === roleFilter}
+                    onClick={() => {
+                      setRoleFilter(option)
+                      setIsRoleMenuOpen(false)
+                    }}
+                    className={`block w-full px-4 py-3 text-left text-sm cursor-pointer hover:bg-secaccent ${
+                      option === roleFilter ? "bg-secaccent text-accent font-medium" : ""
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
         </div>
@@ -281,6 +351,8 @@ const EmployeeManagement = () => {
           <p className="text-textsecondary text-sm text-center py-6">
             No employees yet. Share your store code so they can register, then accept them above.
           </p>
+        ) : filteredEmployees.length === 0 ? (
+          <p className="text-textsecondary text-sm text-center py-6">No employees match your search.</p>
         ) : (
         <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
@@ -296,7 +368,7 @@ const EmployeeManagement = () => {
             </thead>
 
             <tbody className="divide-y divide-stroke text-sm text-gray-700">
-                {employees.map((employee) => (
+                {filteredEmployees.map((employee) => (
                 <tr key={employee.id} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-6 flex items-center space-x-3">
                         <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm">

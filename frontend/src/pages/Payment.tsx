@@ -1,6 +1,8 @@
 import { ArrowLeft, Banknote, CreditCard, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useInventory } from "../context/InventoryContext";
+import { ApiError, createTransaction } from "../lib/api";
 import type { ConfirmationReceipt } from "./Confirmation";
 
 export type PaymentOrder = {
@@ -27,6 +29,17 @@ type PaymentErrors = {
 const TAX_PERCENT = 11;
 
 const formatPrice = (price: number) => `Rp ${price.toLocaleString("id-ID")}`;
+
+const randomCharacters = (characters: string, length: number) =>
+  Array.from(
+    { length },
+    () => characters[Math.floor(Math.random() * characters.length)]
+  ).join("");
+
+// Three random capital letters followed by three random digits, e.g. "JKW027".
+const createTransactionCode = () =>
+  randomCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 3) +
+  randomCharacters("0123456789", 3);
 
 const digitsOnly = (value: string) => value.replace(/\D/g, "");
 
@@ -77,6 +90,9 @@ const paymentMethods = [
 const Payment = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { applySale } = useInventory();
+  const order = (location.state as { order?: PaymentOrder } | null)?.order;
+  const [orderCode, setOrderCode] = useState(() => order?.code ?? "");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [cashInput, setCashInput] = useState("");
   const [cardNumber, setCardNumber] = useState("");
@@ -84,8 +100,13 @@ const Payment = () => {
   const [validPeriod, setValidPeriod] = useState("");
   const [cvc, setCvc] = useState("");
   const [errors, setErrors] = useState<PaymentErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const order = (location.state as { order?: PaymentOrder } | null)?.order;
+  if (sessionStorage.getItem("role") !== "user") {
+    return <Navigate to="/transaction-history" replace />;
+  }
+
   if (!order || order.items.length === 0) {
     return <Navigate to="/transactions" replace />;
   }
@@ -154,26 +175,78 @@ const Payment = () => {
     return newErrors;
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const newErrors = validate();
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
 
-    // Card details are never passed on. The transaction is not saved and
-    // stock is not reduced yet.
-    const receipt: ConfirmationReceipt = {
-      code: order.code,
-      paidAt: new Date().toISOString(),
-      method,
-      items: order.items,
-      subtotal,
-      taxPercent: TAX_PERCENT,
-      tax,
-      total,
-    };
-    // Replace the payment entry so the browser back button can't reopen it.
-    navigate("/confirmation", { replace: true, state: { receipt } });
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      // Card details are never sent to the server.
+      const saved = await createTransaction({
+        transaction_code: orderCode,
+        payment_method: method,
+        items: order.items.map((item) => ({
+          id_product: item.productId,
+          quantity: item.quantity,
+        })),
+        total,
+      });
+
+      applySale(
+        order.items.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+        }))
+      );
+
+      const receipt: ConfirmationReceipt = {
+        code: saved.code,
+        paidAt: saved.transaction_date,
+        method: saved.payment_method,
+        items: (saved.items ?? []).map((item, index) => ({
+          productId: order.items[index]?.productId ?? index,
+          name: item.name,
+          price: item.unit_price,
+          quantity: item.quantity,
+        })),
+        subtotal: saved.subtotal,
+        taxPercent: TAX_PERCENT,
+        tax: saved.tax,
+        total: saved.total,
+      };
+      // Replace the payment entry so the browser back button can't reopen it.
+      navigate(`/confirmation?code=${saved.code}`, {
+        replace: true,
+        state: { receipt },
+      });
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 422) {
+          const firstFieldError = Object.values(error.fieldErrors)[0];
+          setSubmitError(firstFieldError ?? error.message);
+        } else if (error.status === 409 && error.body.code_taken) {
+          const nextCode = createTransactionCode();
+          setOrderCode(nextCode);
+          setSubmitError(
+            `This order code was already used, so it changed to ${nextCode}. Press Pay Now again.`
+          );
+        } else if (error.status === 409) {
+          setSubmitError("Prices have changed. Go back to review the order.");
+        } else {
+          setSubmitError(error.message);
+        }
+      } else {
+        setSubmitError("Something went wrong. Please try again.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const inputBorder = (field: keyof PaymentErrors) =>
@@ -186,7 +259,7 @@ const Payment = () => {
       <Link
         to="/transactions"
         state={{
-          orderCode: order.code,
+          orderCode,
           orderItems: order.items.map(({ productId, quantity }) => ({
             productId,
             quantity,
@@ -207,7 +280,7 @@ const Payment = () => {
             <p className="text-lg">Order</p>
             <div className="flex items-center justify-between gap-4">
               <h2 id="order-code" className="text-[32px] font-medium">
-                {order.code}
+                {orderCode}
               </h2>
               <span className="rounded-full bg-alert/20 px-7 py-1.5 text-lg text-alert">
                 Pending
@@ -469,13 +542,28 @@ const Payment = () => {
             </div>
           )}
 
+          {submitError && (
+            <div
+              role="alert"
+              className="mt-8 flex items-center gap-3 rounded-lg bg-alertfill px-4 py-5 text-lg text-alert"
+            >
+              <TriangleAlert
+                size={20}
+                aria-hidden="true"
+                className="shrink-0"
+              />
+              <p>{submitError}</p>
+            </div>
+          )}
+
           <button
             type="submit"
-            className={`h-16 w-full rounded-lg bg-accent text-xl text-white cursor-pointer ${
-              method === "cash" ? "mt-18" : "mt-7"
+            disabled={isSubmitting}
+            className={`h-16 w-full rounded-lg bg-accent text-xl text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+              submitError ? "mt-6" : method === "cash" ? "mt-18" : "mt-7"
             }`}
           >
-            Pay Now
+            {isSubmitting ? "Processing…" : "Pay Now"}
           </button>
         </form>
       </div>

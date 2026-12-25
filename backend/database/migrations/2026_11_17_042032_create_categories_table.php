@@ -13,9 +13,13 @@ return new class extends Migration
             $table->unsignedBigInteger('id_store');
             $table->foreign('id_store')->references('id_store')->on('stores')->onDelete('cascade');
             $table->string('category_name');
+            $table->string('unit', 50);
             $table->string('img_url')->nullable();
+            $table->string('img_file_id')->nullable();
             $table->text('desc')->nullable();
             $table->timestamps();
+
+            $table->unique(['id_store', 'category_name']);
         });
     }
 

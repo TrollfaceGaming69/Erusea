@@ -1,11 +1,9 @@
-import { ArrowLeft, Funnel, Minus, Package, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Funnel, Minus, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  useInventory,
-  type CategoryItem,
-  type ProductItem,
-} from "../context/InventoryContext";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useInventory, type ProductItem } from "../context/InventoryContext";
+import InventoryImage from "../components/InventoryImage";
+import InventoryLoadError from "../components/InventoryLoadError";
 import type { PaymentOrder } from "./Payment";
 
 type OrderItem = {
@@ -32,37 +30,21 @@ const createTransactionCode = () =>
   randomCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 3) +
   randomCharacters("0123456789", 3);
 
-// Dummy data for testing the order flow. It is shown only while the inventory
-// has no products; remove it once products come from the backend.
-const dummyCategories: CategoryItem[] = [
-  { id: 1, name: "Staples" },
-  { id: 2, name: "Noodles" },
-  { id: 3, name: "Seasonings" },
-  { id: 4, name: "Bakery" },
-  { id: 5, name: "Dairy" },
-].map((category) => ({ ...category, unit: "pcs", image: "", description: "" }));
-
-const dummyProducts: ProductItem[] = [
-  { id: 1, name: "Croissant butter filling", categoryId: 4, price: 45000, stock: 20 },
-  { id: 2, name: "Aqua 600Ml", categoryId: 1, price: 5000, stock: 48 },
-  { id: 3, name: "Brown bread 400g", categoryId: 4, price: 37800, stock: 15 },
-  { id: 4, name: "Baguette 250g", categoryId: 4, price: 27800, stock: 10 },
-  { id: 5, name: "Roti tawar sari roti", categoryId: 4, price: 27800, stock: 18 },
-  { id: 6, name: "Indomie Goreng", categoryId: 2, price: 3000, stock: 0 },
-  { id: 7, name: "Susu ultra 1L", categoryId: 5, price: 27800, stock: 24 },
-  { id: 8, name: "Maestro mayones 200g", categoryId: 3, price: 14300, stock: 16 },
-  { id: 9, name: "Ciabatta 500g", categoryId: 4, price: 6500, stock: 3 },
-  { id: 10, name: "Burnt cheesecake 1 slice", categoryId: 4, price: 22500, stock: 5 },
-  { id: 11, name: "Saos tomat del monte 340ml", categoryId: 3, price: 27800, stock: 14 },
-  { id: 12, name: "Danish bread", categoryId: 4, price: 4000, stock: 12 },
-  { id: 13, name: "Multi-grain Bread 500g", categoryId: 4, price: 4000, stock: 12 },
-  { id: 14, name: "Sari roti sobek coklat", categoryId: 4, price: 27800, stock: 20 },
-  { id: 15, name: "Minyak goreng bimoli 1L", categoryId: 1, price: 17500, stock: 3 },
-  { id: 16, name: "Biokul plain yogurt", categoryId: 5, price: 12300, stock: 10 },
-  { id: 17, name: "Margarin forvita 200g", categoryId: 1, price: 18200, stock: 8 },
-  { id: 18, name: "Craft cheddar 175g", categoryId: 5, price: 12300, stock: 9 },
-  { id: 19, name: "Mie Sedaap Goreng", categoryId: 2, price: 3500, stock: 30 },
-].map((product) => ({ ...product, unit: "pcs", image: "", description: "" }));
+// A pulsing placeholder in the shape of a product card, shown while loading
+const ProductCardSkeleton = () => (
+  <div
+    aria-hidden="true"
+    className="flex flex-col gap-4 bg-containerbg p-2 rounded-xl border border-stroke h-full animate-pulse"
+  >
+    <div className="w-full h-33 rounded-md bg-bg" />
+    <div className="flex flex-col gap-2">
+      <div className="h-4 w-24 rounded bg-bg" />
+      <div className="h-3 w-32 rounded bg-bg" />
+      <div className="h-3 w-16 rounded bg-bg" />
+    </div>
+    <div className="mt-auto h-9 rounded-md bg-bg" />
+  </div>
+);
 
 const ProductCard = ({
   product,
@@ -74,20 +56,15 @@ const ProductCard = ({
   onAdd: (product: ProductItem) => void;
 }) => (
   <div className="flex flex-col gap-4 bg-containerbg p-2 rounded-xl border border-stroke h-full">
-    {product.image ? (
-      <img
-        src={product.image}
-        alt={product.name}
-        className="w-full h-33 object-contain"
-      />
-    ) : (
-      <div
-        aria-hidden="true"
-        className="flex w-full h-33 items-center justify-center rounded-md bg-bg text-stroke"
-      >
-        <Package size={48} />
-      </div>
-    )}
+    <InventoryImage
+      src={product.image}
+      alt={product.name}
+      width={200}
+      height={132}
+      fit="contain"
+      iconSize={48}
+      className="w-full h-33 rounded-md"
+    />
     <div className="flex flex-col gap-1">
       <p className="font-semibold text-[16px]">{formatPrice(product.price)}</p>
       <p className="text-[14px] text-textsecondary">{product.name}</p>
@@ -117,7 +94,7 @@ const ProductCard = ({
 );
 
 const Transaction = () => {
-  const { categories, products } = useInventory();
+  const { categories, products, isLoading, loadError } = useInventory();
   const location = useLocation();
   const navigate = useNavigate();
   const returnedOrder = location.state as TransactionLocationState;
@@ -132,9 +109,12 @@ const Transaction = () => {
     () => returnedOrder?.orderCode ?? createTransactionCode()
   );
 
-  const isUsingDummyData = products.length === 0;
-  const productList = isUsingDummyData ? dummyProducts : products;
-  const categoryList = isUsingDummyData ? dummyCategories : categories;
+  if (sessionStorage.getItem("role") !== "user") {
+    return <Navigate to="/transaction-history" replace />;
+  }
+
+  const productList = products;
+  const categoryList = categories;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const visibleProducts = productList.filter(
@@ -270,7 +250,19 @@ const Transaction = () => {
             </div>
           </div>
 
-          {visibleProducts.length === 0 ? (
+          <InventoryLoadError />
+
+          {isLoading && !loadError ? (
+            <div
+              aria-busy="true"
+              className="grid grid-cols-[repeat(auto-fill,minmax(11.25rem,1fr))] gap-5"
+            >
+              <p className="sr-only" role="status">Loading products</p>
+              {Array.from({ length: 8 }, (_, index) => (
+                <ProductCardSkeleton key={index} />
+              ))}
+            </div>
+          ) : loadError ? null : visibleProducts.length === 0 ? (
             <p className="text-textsecondary text-[16px] text-center">
               {productList.length === 0
                 ? "the products will be displayed here"
@@ -374,13 +366,6 @@ const Transaction = () => {
           </div>
 
           <div className="flex justify-center gap-10 mt-10">
-            <button
-              type="button"
-              disabled={isOrderEmpty}
-              className="w-45 rounded-lg bg-secaccent py-3 text-xl font-medium text-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Save
-            </button>
             <button
               type="button"
               disabled={isOrderEmpty}

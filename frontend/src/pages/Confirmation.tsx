@@ -6,8 +6,9 @@ import {
   Copy,
   CreditCard,
 } from "lucide-react"
-import { useState } from "react"
-import { Link, Navigate, useLocation } from "react-router-dom"
+import { useEffect, useState } from "react"
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom"
+import { fetchTransaction, type ApiTransaction } from "../lib/api"
 
 export type ConfirmationReceipt = {
   code: string
@@ -24,6 +25,25 @@ export type ConfirmationReceipt = {
   tax: number
   total: number
 }
+
+const TAX_PERCENT = 11
+
+const toReceipt = (transaction: ApiTransaction): ConfirmationReceipt => ({
+  code: transaction.code,
+  paidAt: transaction.transaction_date,
+  method: transaction.payment_method,
+  // Saved items have no product ID, so their position keys the rows
+  items: (transaction.items ?? []).map((item, index) => ({
+    productId: index,
+    name: item.name,
+    price: item.unit_price,
+    quantity: item.quantity,
+  })),
+  subtotal: transaction.subtotal,
+  taxPercent: TAX_PERCENT,
+  tax: transaction.tax,
+  total: transaction.total,
+})
 
 const formatPrice = (price: number) => `Rp ${price.toLocaleString("id-ID")}`
 
@@ -49,11 +69,38 @@ const methodDisplay = {
 
 const Confirmation = () => {
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const [isCopied, setIsCopied] = useState(false)
+  const [loadedReceipt, setLoadedReceipt] = useState<ConfirmationReceipt | null>(null)
+  const [hasLoadFailed, setHasLoadFailed] = useState(false)
 
-  const receipt = (location.state as { receipt?: ConfirmationReceipt } | null)
+  const stateReceipt = (location.state as { receipt?: ConfirmationReceipt } | null)
     ?.receipt
+  const code = searchParams.get("code")
+
+  // Without a receipt in router state, load the saved transaction instead
+  useEffect(() => {
+    if (stateReceipt || !code) return
+    let isCurrent = true
+
+    fetchTransaction(code)
+      .then((transaction) => {
+        if (isCurrent) setLoadedReceipt(toReceipt(transaction))
+      })
+      .catch(() => {
+        if (isCurrent) setHasLoadFailed(true)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [stateReceipt, code])
+
+  const receipt = stateReceipt ?? loadedReceipt
   if (!receipt) {
+    if (code && !hasLoadFailed) {
+      return <p className="py-20 text-center text-sm text-textsecondary">Loading receipt…</p>
+    }
     return <Navigate to="/dashboard" replace />
   }
 

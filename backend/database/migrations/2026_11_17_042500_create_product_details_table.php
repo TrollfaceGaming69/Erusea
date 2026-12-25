@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('product_details', function (Blueprint $table) {
             $table->id('id_pro_detail');
-            $table->unsignedBigInteger('id_product');
+            $table->unsignedBigInteger('id_product')->unique();
             $table->foreign('id_product')->references('id_product')->on('products')->onDelete('cascade');
             $table->decimal('price', 15, 2);
             $table->integer('stock')->default(0);

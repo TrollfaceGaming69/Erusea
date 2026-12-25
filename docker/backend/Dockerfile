@@ -18,6 +18,7 @@ COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 
 WORKDIR /var/www/html
+RUN mkdir -p /var/www/html/vendor && chown -R app:app /var/www/html
 USER app
 
 EXPOSE 8000

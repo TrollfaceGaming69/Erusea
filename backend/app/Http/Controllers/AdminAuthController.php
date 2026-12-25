@@ -69,14 +69,16 @@ class AdminAuthController extends Controller
     }
 
     /**
-     * End the session. This also logs out an employee using the same browser,
-     * because both guards share one session.
+     * End the admin session. Keeps the shared session alive if an employee is
+     * still logged in on the "web" guard in another tab.
      */
     public function logout(Request $request): JsonResponse
     {
         Auth::guard('admin')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        if (! Auth::guard('web')->check()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json([
             'message' => 'Logged out.',

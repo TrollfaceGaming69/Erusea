@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureAdminAuthenticated;
 use App\Http\Middleware\EnsureAdminHasStore;
 use App\Http\Middleware\EnsureStatefulRequest;
 use App\Http\Middleware\EnsureUserAuthenticated;
+use App\Http\Middleware\EnsureUserHasPermission;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -24,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.admin' => EnsureAdminAuthenticated::class,
             'admin.store' => EnsureAdminHasStore::class,
             'auth.user' => EnsureUserAuthenticated::class,
+            'user.permission' => EnsureUserHasPermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

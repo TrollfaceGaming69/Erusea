@@ -5,8 +5,6 @@ const roleOptions = ["Cashier", "Stock Keeper", "Manager"] as const;
 const permissionOptions = [
   "Manage Transaction",
   "Manage Inventory",
-  "View Finance",
-  "Manage Employees",
 ] as const;
 
 export type EmployeeRole = (typeof roleOptions)[number];

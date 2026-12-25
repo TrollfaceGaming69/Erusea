@@ -78,4 +78,34 @@ class Store extends Model
     {
         return $this->hasManyThrough(Employee::class, User::class, 'id_store', 'id_user', 'id_store', 'id_user');
     }
+
+    /**
+     * The store's product categories.
+     *
+     * @return HasMany<Category, $this>
+     */
+    public function categories(): HasMany
+    {
+        return $this->hasMany(Category::class, 'id_store', 'id_store');
+    }
+
+    /**
+     * Every product the store sells, in any category.
+     *
+     * @return HasMany<Product, $this>
+     */
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class, 'id_store', 'id_store');
+    }
+
+    /**
+     * Every sale recorded by this store.
+     *
+     * @return HasMany<Transaction, $this>
+     */
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(Transaction::class, 'id_store', 'id_store');
+    }
 }
