@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Throwable;
 
 /*
 |--------------------------------------------------------------------------
@@ -27,7 +28,7 @@ $status = function () {
             'driver' => $connection->getDriverName(),
             'name' => $connection->getDatabaseName(),
         ];
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         $database = [
             'connected' => false,
             'error' => $e->getMessage(),
