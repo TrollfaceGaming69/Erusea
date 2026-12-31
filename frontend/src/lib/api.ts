@@ -28,10 +28,6 @@ export type ApiAdmin = {
   store: ApiStore | null
 }
 
-/**
- * An employee's own account. "pending" until the store's admin approves it.
- * "permissions" lists what the admin has allowed, such as "Manage Inventory".
- */
 export type ApiUser = {
   id: number
   name: string
@@ -43,7 +39,6 @@ export type ApiUser = {
   store: ApiStore
 }
 
-/** A product category. "img_url" is its ImageKit URL, or null without an image. */
 export type ApiCategory = {
   id: number
   category_name: string

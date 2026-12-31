@@ -6,24 +6,10 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * An image couldn't be uploaded to ImageKit, so nothing was saved.
- *
- * - notConfigured(): there is no private key in backend/.env. Answers 503
- *   and isn't logged, because it's a setup step rather than an error.
- * - requestFailed(): ImageKit couldn't be reached or refused the upload.
- *   Answers 502 and is logged with ImageKit's status and reply.
- */
 class ImageUploadFailed extends Exception
 {
-    /**
-     * The message shown when image uploads aren't set up yet.
-     */
-    public const NOT_CONFIGURED_MESSAGE = "Image uploads aren't set up yet. Add the ImageKit private key to backend/.env.";
 
-    /**
-     * The message shown when ImageKit rejects or misses the upload.
-     */
+    public const NOT_CONFIGURED_MESSAGE = "Image uploads aren't set up yet. Add the ImageKit private key to backend/.env.";
     public const REQUEST_FAILED_MESSAGE = "Couldn't upload the image. Please try again.";
 
     /**

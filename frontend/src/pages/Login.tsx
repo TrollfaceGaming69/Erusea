@@ -291,7 +291,6 @@ const Login = () => {
     }`;
 
   if (pendingStoreName !== null) {
-    /* ===== WAITING FOR APPROVAL (after an employee registers) ===== */
     return (
       <div className="bg-bg h-screen flex items-center justify-center">
         <div className="w-137.5 px-8 py-8 bg-containerbg rounded-2xl">
