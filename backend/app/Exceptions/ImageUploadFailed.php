@@ -8,8 +8,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ImageUploadFailed extends Exception
 {
-
     public const NOT_CONFIGURED_MESSAGE = "Image uploads aren't set up yet. Add the ImageKit private key to backend/.env.";
+
     public const REQUEST_FAILED_MESSAGE = "Couldn't upload the image. Please try again.";
 
     /**
