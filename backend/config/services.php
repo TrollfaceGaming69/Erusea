@@ -41,6 +41,15 @@ return [
         'timeout' => 20,
     ],
 
+    /*
+    | In production Vercel sends this secret with every request it forwards
+    | to the API. When it is set, requests without it are rejected (see
+    | EnsureRequestCameThroughVercel). Leave it empty in development.
+    */
+    'vercel' => [
+        'origin_secret' => env('ORIGIN_SECRET'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

@@ -32,7 +32,8 @@ jobs:
             docker:
               - 'docker/**'
               - 'docker-compose.yml'
-              - 'backend/composer.*'
+              - '.dockerignore'
+              - 'backend/**'
               - 'frontend/package*.json'
               - '.github/workflows/ci.yml'
 
@@ -149,3 +150,46 @@ jobs:
         run: docker compose config -q
       - name: build service images
         run: docker compose build
+
+      # The image Railway deploys.
+      - name: build production API image
+        run: docker build -f docker/backend/Dockerfile.prod -t erusea-api .
+
+      - name: check production Apache config
+        run: |
+          docker run --rm --entrypoint apache2ctl erusea-api -t
+          docker run --rm --entrypoint grep erusea-api -E '^\s*MaxRequestWorkers\s+10$' /etc/apache2/mods-enabled/mpm_prefork.conf
+
+      # Run the image the way Railway does: settings come from environment
+      # variables, the port from $PORT, and migrations run separately.
+      - name: smoke test production API image
+        run: |
+          docker run -d --name api -p 8080:9000 \
+            -e PORT=9000 \
+            -e APP_ENV=production -e APP_DEBUG=false \
+            -e APP_KEY="base64:$(openssl rand -base64 32)" \
+            -e LOG_CHANNEL=stderr \
+            -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/db.sqlite \
+            -e SESSION_DRIVER=database -e CACHE_STORE=database \
+            -e ORIGIN_SECRET=ci-secret \
+            erusea-api
+
+          # Wait until Apache answers at all, then create the tables.
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:8080/ && break
+            sleep 1
+          done
+          docker exec api sh -c 'touch /tmp/db.sqlite && php artisan migrate --force --no-interaction'
+
+          health=$(curl -sS http://localhost:8080/api/health)
+          test "$health" = '{"status":"ok"}'
+
+          # Without the secret the API refuses the request. With it, the
+          # request reaches the auth check like a browser request would.
+          status() { curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' -H 'Referer: http://localhost:5173/' "$@"; }
+          test "$(status http://localhost:8080/api/admin/me)" = 403
+          test "$(status -H 'X-Origin-Secret: ci-secret' http://localhost:8080/api/admin/me)" = 401
+
+      - name: show production API logs
+        if: failure()
+        run: docker logs api || true

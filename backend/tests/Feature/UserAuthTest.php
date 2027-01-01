@@ -367,4 +367,21 @@ class UserAuthTest extends TestCase
         $this->postJson('/api/user/login', $wrongLogin)->assertTooManyRequests();
         $this->postJson('/api/user/register', $this->registration())->assertTooManyRequests();
     }
+
+    public function test_changing_ip_address_does_not_get_past_twenty_attempts_per_minute_for_each_email(): void
+    {
+        $this->freezeTime();
+        $wrongLogin = ['email' => 'siti@erusea.test', 'password' => 'wrong-password1!'];
+
+        for ($attempt = 1; $attempt <= 20; $attempt++) {
+            $this->withHeader('X-Forwarded-For', "203.0.113.{$attempt}")
+                ->postJson('/api/user/login', $wrongLogin)
+                ->assertUnprocessable();
+        }
+
+        $this->withHeader('X-Forwarded-For', '203.0.113.99');
+
+        $this->postJson('/api/user/login', $wrongLogin)->assertTooManyRequests();
+        $this->postJson('/api/user/register', $this->registration())->assertTooManyRequests();
+    }
 }

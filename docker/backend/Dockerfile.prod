@@ -1,0 +1,59 @@
+# Production image for the Laravel API, deployed on Railway. Build it from
+# the repo root:
+#
+#   docker build -f docker/backend/Dockerfile.prod -t erusea-api .
+#
+# Unlike the dev image next to it, the code is copied into the image, dev
+# packages are left out, and Apache serves backend/public on the port in
+# $PORT, which Railway sets. Migrations run in Railway's pre-deploy step.
+FROM php:8.3-apache
+
+COPY --from=ghcr.io/mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && install-php-extensions pdo_mysql mbstring zip bcmath gd exif pcntl intl opcache
+
+# PHP: the production defaults plus this app's settings.
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY docker/backend/php.prod.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+# Apache: listen on $PORT, serve public/, keep the worker pool small and
+# don't reveal the Apache version. Apache reads ${PORT} when it starts.
+ENV PORT=8080
+COPY docker/backend/apache-vhost.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/backend/apache-mpm.conf /etc/apache2/mods-available/mpm_prefork.conf
+COPY docker/backend/entrypoint.prod.sh /usr/local/bin/entrypoint.prod.sh
+RUN sed -i 's/\r$//' \
+        "$PHP_INI_DIR/conf.d/zz-app.ini" \
+        /etc/apache2/sites-available/000-default.conf \
+        /etc/apache2/mods-available/mpm_prefork.conf \
+        /usr/local/bin/entrypoint.prod.sh \
+    && chmod +x /usr/local/bin/entrypoint.prod.sh \
+    && sed -i 's/^Listen 80$/Listen ${PORT}/' /etc/apache2/ports.conf \
+    && sed -i 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf \
+    && echo 'ServerName localhost' > /etc/apache2/conf-available/server-name.conf \
+    && a2enconf server-name \
+    && a2enmod rewrite
+
+WORKDIR /var/www/html
+
+# Install the packages before copying the code, so a code change reuses
+# this layer instead of downloading every package again.
+COPY backend/composer.json backend/composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
+
+COPY backend/ ./
+RUN composer dump-autoload --optimize --no-dev --no-interaction \
+    && mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions \
+        storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+# Run as www-data. $PORT is above 1024, so Apache doesn't need root.
+USER www-data
+
+EXPOSE 8080
+ENTRYPOINT ["entrypoint.prod.sh"]
+CMD ["apache2-foreground"]
