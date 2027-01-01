@@ -374,6 +374,28 @@ class AdminAuthTest extends TestCase
         $this->postJson('/api/admin/login', $wrongLogin)->assertUnprocessable();
     }
 
+    public function test_changing_ip_address_does_not_get_past_twenty_attempts_per_minute_for_each_email(): void
+    {
+        $this->freezeTime();
+        $wrongLogin = ['email' => 'budi@erusea.test', 'password' => 'wrong-password1!'];
+
+        for ($attempt = 1; $attempt <= 20; $attempt++) {
+            $this->withHeader('X-Forwarded-For', "203.0.113.{$attempt}")
+                ->postJson('/api/admin/login', $wrongLogin)
+                ->assertUnprocessable();
+        }
+
+        $this->withHeader('X-Forwarded-For', '203.0.113.99');
+
+        $this->postJson('/api/admin/login', $wrongLogin)->assertTooManyRequests();
+        $this->postJson('/api/admin/login', ['email' => 'siti@erusea.test', 'password' => 'wrong-password1!'])
+            ->assertUnprocessable();
+
+        $this->travel(61)->seconds();
+
+        $this->postJson('/api/admin/login', $wrongLogin)->assertUnprocessable();
+    }
+
     public function test_admin_logout_preserves_an_active_employee_session(): void
     {
         $admin = Admin::factory()->create();

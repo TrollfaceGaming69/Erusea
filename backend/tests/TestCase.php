@@ -28,6 +28,9 @@ abstract class TestCase extends BaseTestCase
         // no Http::fake() answers fails the test.
         Http::preventStrayRequests();
         config(['services.imagekit.private_key' => null]);
+
+        // A secret in a local .env would make every request return 403.
+        config(['services.vercel.origin_secret' => null]);
     }
 
     /**

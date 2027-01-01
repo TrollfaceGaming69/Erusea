@@ -1,0 +1,24 @@
+# Build context of docker/backend/Dockerfile.prod, which Railway builds from
+# the repo root. The docker compose dev images use ./docker/backend and
+# ./docker/frontend as their context, so this file doesn't affect them.
+.git
+.github
+.env
+frontend
+**/node_modules
+
+backend/.env
+backend/vendor
+backend/tests
+backend/.phpunit.result.cache
+backend/database/*.sqlite
+backend/public/storage
+
+# Generated locally. bootstrap/cache may list dev-only packages, which
+# aren't installed in the production image.
+backend/bootstrap/cache/*.php
+backend/storage/logs/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/storage/app/public/*

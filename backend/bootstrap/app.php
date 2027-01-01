@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureAdminAuthenticated;
 use App\Http\Middleware\EnsureAdminHasStore;
+use App\Http\Middleware\EnsureRequestCameThroughVercel;
 use App\Http\Middleware\EnsureStatefulRequest;
 use App\Http\Middleware\EnsureUserAuthenticated;
 use App\Http\Middleware\EnsureUserHasPermission;
@@ -18,6 +19,17 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        /*
+         * In production every request passes through Vercel and Railway's
+         * proxy. Trust their X-Forwarded-* headers so Laravel sees the
+         * visitor's HTTPS scheme, host and IP address. Railway publishes no
+         * fixed proxy addresses, so all are trusted. That is safe because
+         * EnsureRequestCameThroughVercel first rejects requests that skipped
+         * Vercel, so a caller can't fake these headers.
+         */
+        $middleware->prepend(EnsureRequestCameThroughVercel::class);
+        $middleware->trustProxies(at: '*');
+
         $middleware->statefulApi();
 
         $middleware->alias([

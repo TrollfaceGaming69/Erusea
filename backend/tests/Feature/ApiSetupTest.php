@@ -43,6 +43,20 @@ class ApiSetupTest extends TestCase
         }
     }
 
+    /**
+     * In production SANCTUM_STATEFUL_DOMAINS holds the Vercel host without a
+     * scheme, and the frontend is served over HTTPS.
+     */
+    public function test_api_requests_from_the_production_frontend_get_session_cookies(): void
+    {
+        config(['sanctum.stateful' => ['erusea.vercel.app']]);
+
+        $this->withHeader('Referer', 'https://erusea.vercel.app/login')
+            ->get('/api/setup-check')
+            ->assertNoContent()
+            ->assertCookie('XSRF-TOKEN');
+    }
+
     public function test_api_requests_from_other_sites_get_no_session_cookies(): void
     {
         $this->withHeader('Referer', 'https://example.com/')
