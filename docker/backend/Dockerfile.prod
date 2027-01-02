@@ -6,7 +6,7 @@
 # Unlike the dev image next to it, the code is copied into the image, dev
 # packages are left out, and Apache serves backend/public on the port in
 # $PORT, which Railway sets. Migrations run in Railway's pre-deploy step.
-FROM php:8.3-apache
+FROM php:8.6-apache
 
 COPY --from=ghcr.io/mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
